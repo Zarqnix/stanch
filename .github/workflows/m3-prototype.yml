@@ -1,0 +1,69 @@
+# SPDX-License-Identifier: Apache-2.0
+# Temporary: measures the D9 counting prototype on dedicated machines.
+name: M3 prototype
+
+on:
+  push:
+    branches: [prototype-m3-counting]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: m3-prototype
+  cancel-in-progress: true
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  measure:
+    name: ${{ matrix.what }} (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, ubuntu-24.04-arm]
+        what: [exact, npm, npm-net, make-stanch, make-git, configure]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 40
+    env:
+      WHAT: ${{ matrix.what }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: sudo apt-get update -q && sudo apt-get install -qy build-essential libssl-dev zlib1g-dev strace >/dev/null
+      - run: |
+          uname -r; nproc; lscpu | grep 'Model name'; cat /sys/kernel/security/lsm; echo; node --version; npm --version
+          mkdir "$RUNNER_TEMP/b"
+          cc -std=c11 -D_GNU_SOURCE -O2 -Wall -Wextra -Werror -o "$RUNNER_TEMP/b/counter" prototypes/m3-counting/counter.c -pthread
+          cc -std=c11 -D_GNU_SOURCE -O2 -Wall -Wextra -Werror -o "$RUNNER_TEMP/b/burst" prototypes/m3-counting/burst.c -pthread
+      - run: |
+          P=$PWD/prototypes/m3-counting C=$RUNNER_TEMP/b/counter W=$RUNNER_TEMP/work
+          git archive --prefix=stanch/ HEAD | tar x -C "$RUNNER_TEMP"
+          export npm_config_cache=$RUNNER_TEMP/npm npm_config_update_notifier=false
+          git_source() {
+              curl -fsS -o g.tar.xz https://mirrors.edge.kernel.org/pub/software/scm/git/git-2.56.1.tar.xz
+              echo "f0b0bf89264b9bd2e1c640363e7529643989da76281600473c50745cd34a607f  g.tar.xz" | sha256sum -c
+              tar xf g.tar.xz -C "$RUNNER_TEMP" && mv "$RUNNER_TEMP/git-2.56.1" "$RUNNER_TEMP/git"
+          }
+          case $WHAT in
+          exact)
+              cd "$RUNNER_TEMP"
+              python3 "$P/exact.py" "$C" "$RUNNER_TEMP/b/burst" 20 2
+              SRC=$RUNNER_TEMP/stanch python3 "$P/compare_strace.py" "$C" "$RUNNER_TEMP/stanch"
+              ;;
+          npm)
+              (cd "$P/webapp" && npm ci --ignore-scripts --no-audit --no-fund --loglevel=error && rm -rf node_modules)
+              python3 "$P/bench.py" "$C" 7 npm "$P/webapp" "$W"
+              ;;
+          npm-net) MODES="bare confine count" python3 "$P/bench.py" "$C" 7 npm-net "$P/webapp" "$W" ;;
+          make-stanch) TARGET=build/stanch python3 "$P/bench.py" "$C" 9 make "$RUNNER_TEMP/stanch" "$W" ;;
+          make-git)
+              git_source
+              TARGET="NO_CURL=1 NO_EXPAT=1 NO_GETTEXT=1 NO_TCLTK=1 NO_PERL=1 NO_PYTHON=1 NO_OPENSSL=1 NO_RUST=1 git" \
+                  MODES="bare confine count" python3 "$P/bench.py" "$C" 4 make "$RUNNER_TEMP/git" "$W"
+              ;;
+          configure) git_source; python3 "$P/bench.py" "$C" 5 configure "$RUNNER_TEMP/git" "$W" ;;
+          esac
