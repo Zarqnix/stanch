@@ -142,6 +142,22 @@ static const struct {
 };
 #define SCHEMA_LEN (sizeof schema / sizeof *schema)
 
+/* A receipt is only evidence of containment if it names a sandbox that Stanch
+ * implements on that operating system. There is deliberately no override. */
+static bool check_backend(const st_json *platform, st_err *err) {
+    static const char *const known[][2] = {{"linux", "landlock"}, {"macos", "seatbelt"}};
+    const char *os = st_json_cstr(st_json_get(platform, "os"));
+    const char *backend = st_json_cstr(st_json_get(platform, "backend"));
+    for (size_t i = 0; i < sizeof known / sizeof *known; i++)
+        if (strcmp(os, known[i][0]) == 0 && strcmp(backend, known[i][1]) == 0)
+            return true;
+    if (strcmp(backend, "none") == 0)
+        st_err_set(err, "the receipt says that no sandbox was used (backend: none)");
+    else
+        st_err_set(err, "unknown sandbox backend for %s: %.60s", os, backend);
+    return false;
+}
+
 static bool check_schema(const st_json *doc, st_err *err) {
     if (doc->type != ST_OBJ) {
         st_err_set(err, "the receipt is not a JSON object");
@@ -168,7 +184,7 @@ static bool check_schema(const st_json *doc, st_err *err) {
         st_err_set(err, "git_diff_sha256 is set without git_head_sha");
         return false;
     }
-    return true;
+    return check_backend(st_json_get(doc, "platform"), err);
 }
 
 /* ---- Signing ---- */

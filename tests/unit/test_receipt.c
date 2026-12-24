@@ -11,7 +11,7 @@
 static char *cmd_args[] = {"echo", "h\xc3\xa9llo \"w\"\n", "", NULL};
 
 static st_receipt_input sample(void) {
-    return (st_receipt_input){.backend = "test",
+    return (st_receipt_input){.backend = ST_BACKEND,
                               .backend_version = "1",
                               .command = cmd_args,
                               .exit_code = 3,
@@ -97,9 +97,17 @@ static bool resigned_is_valid(const st_buf *good, const st_signer *k, const char
     return ok;
 }
 
+#define PLATFORM(os, backend)                                                                      \
+    {                                                                                              \
+        "platform", "{\"arch\":\"arm64\",\"backend\":\"" backend                                   \
+                    "\",\"backend_version\":\"1\",\"os\":\"" os "\"}"                              \
+    }
+
 static void test_schema(const st_buf *good, const st_signer *k) {
     static const char *const ok[][2] = {
         {"exit_code", "255"},
+        PLATFORM("linux", "landlock"),
+        PLATFORM("macos", "seatbelt"),
         {"refusal_count", "null"},
         {"previous_receipt_hash", "\"" H64 "\""},
         {"timestamp_utc", "\"2028-02-29T23:59:59Z\""},
@@ -137,8 +145,15 @@ static void test_schema(const st_buf *good, const st_signer *k) {
         {"timestamp_utc", "\"2026-01-01T00:00:00+\""},
         {"platform", "\"linux\""},
         {"extra", "1"},
-        {"platform",
-         "{\"arch\":\"x86_64\",\"backend\":\"b\",\"backend_version\":\"1\",\"os\":\"beos\"}"},
+        PLATFORM("beos", "landlock"),
+        PLATFORM("linux", "none"),
+        PLATFORM("macos", "none"),
+        PLATFORM("linux", "seatbelt"), /* a real name on the wrong system */
+        PLATFORM("macos", "landlock"),
+        PLATFORM("linux", "Landlock"),
+        PLATFORM("linux", "landlock2"),
+        PLATFORM("linux", "landloc"),
+        PLATFORM("linux", " landlock"),
         {"platform", "{\"arch\":\"x86_64\",\"backend\":\"b\",\"os\":\"linux\"}"},
         {"exit_code", NULL},
         {"previous_receipt_hash", NULL},
@@ -189,7 +204,8 @@ void test_receipt(void) {
           ST_READ_OK);
     CHECK(valid(tmp.p, tmp.len));
     st_buf_free(&tmp);
-    static const char *const invalid[] = {"high-s", "wrong-key-id", "not-canonical", "off-curve"};
+    static const char *const invalid[] = {"high-s",    "wrong-key-id", "not-canonical",
+                                          "off-curve", "no-sandbox",   "unknown-backend"};
     for (size_t i = 0; i < sizeof invalid / sizeof *invalid; i++) {
         char *path = st_asprintf("tests/vectors/receipts/invalid-%s.json", invalid[i]);
         CHECK(st_read_file(path, ST_RECEIPT_MAX, &tmp, &err) == ST_READ_OK);

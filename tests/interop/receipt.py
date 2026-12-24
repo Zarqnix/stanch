@@ -16,6 +16,7 @@ from cryptography.exceptions import InvalidSignature
 from cryptography.hazmat.primitives import hashes, serialization
 from cryptography.hazmat.primitives.asymmetric import ec, utils
 
+BACKENDS = {("linux", "landlock"), ("macos", "seatbelt")}
 N = 0xFFFFFFFF00000000FFFFFFFFFFFFFFFFBCE6FAADA7179E84F3B9CAC2FC632551
 
 
@@ -33,6 +34,8 @@ def verify(data):
     doc = json.loads(data)
     if canon(doc).encode() != data:
         raise ValueError("not canonical")
+    if (doc["platform"]["os"], doc["platform"]["backend"]) not in BACKENDS:
+        raise ValueError("no known sandbox")
     spki = base64.b64decode(doc["public_key"], validate=True)
     if hashlib.sha256(spki).hexdigest() != doc["key_id"]:
         raise ValueError("key_id mismatch")
@@ -66,7 +69,7 @@ def vectors(out):
         "key_id": hashlib.sha256(spki).hexdigest(),
         "public_key": base64.b64encode(spki).decode(),
         "timestamp_utc": "2026-01-02T03:04:05Z",
-        "platform": {"os": "linux", "arch": "x86_64", "backend": "fixture",
+        "platform": {"os": "linux", "arch": "x86_64", "backend": "landlock",
                      "backend_version": "1"},
         "command": ["printf", "caf\u00e9 \U0001f600 \"q\" \\ \n\t\x01\x7f"],
         "exit_code": 0, "policy_hash": "a" * 64, "network_mode": "allowlist",
@@ -77,6 +80,9 @@ def vectors(out):
     (out / "invalid-high-s.json").write_bytes(sign(key, doc, high_s=True))
     (out / "invalid-wrong-key-id.json").write_bytes(sign(key, {**doc, "key_id": "d" * 64}))
     (out / "invalid-not-canonical.json").write_bytes(sign(key, doc) + b"\n")
+    for name, backend in (("no-sandbox", "none"), ("unknown-backend", "fixture")):
+        platform = {**doc["platform"], "backend": backend}
+        (out / f"invalid-{name}.json").write_bytes(sign(key, {**doc, "platform": platform}))
     bad = bytearray(spki)
     bad[-1] ^= 1
     off = {**doc, "public_key": base64.b64encode(bad).decode(),

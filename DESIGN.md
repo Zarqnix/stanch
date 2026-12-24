@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| Status | **Milestone 0 approved on 2026-12-24**, including D1–D12. Milestone 1 is awaiting review |
+| Status | **Milestone 0 approved on 2026-12-24**, including D1–D12. Milestone 1 approved the same day: see [docs/milestone-1-review.md](docs/milestone-1-review.md) |
 | Date | 2026-12-24 |
 | Owner | Zarqnix Private Limited |
 
@@ -242,7 +242,7 @@ The proposal is to keep the default strict and ship tested example policies for 
 | `key_id` | string | SHA-256 of the public key (DER SubjectPublicKeyInfo), lowercase hex |
 | `public_key` | string | The same DER bytes, base64. **Addition to the brief [D3]** |
 | `timestamp_utc` | string | Run end, `YYYY-MM-DDTHH:MM:SSZ`, from the local clock and so not independently trusted |
-| `platform` | object | `os`, `arch`, `backend`, `backend_version` (strings) |
+| `platform` | object | `os`, `arch`, `backend`, `backend_version` (strings). `verify` accepts only `landlock` on Linux and `seatbelt` on macOS, with no override |
 | `command` | array of strings | Exact arguments |
 | `exit_code` | integer | As in section 4.1 |
 | `policy_hash` | string | SHA-256 of the effective policy (section 5.5) |

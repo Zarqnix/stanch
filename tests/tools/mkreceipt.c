@@ -1,6 +1,9 @@
 /* SPDX-License-Identifier: Apache-2.0 */
 /* Test tool: signs a receipt for the current state of a workspace without
- * running or sandboxing anything. It is never installed or released. */
+ * running or sandboxing anything. It is never installed or released.
+ *
+ * Its receipts name the real backend, because `stanch verify` has no way to
+ * accept anything else. Tests always sign them with throwaway keys. */
 #include "stanch/gitstate.h"
 #include "stanch/policy.h"
 #include "stanch/receipt.h"
@@ -53,7 +56,7 @@ int main(int argc, char **argv) {
     st_policy_init(&policy, true);
     st_policy_hash(&policy, "/workspace", "/home", policy_hash);
 
-    const st_receipt_input in = {.backend = "none",
+    const st_receipt_input in = {.backend = ST_BACKEND,
                                  .backend_version = "test-tool",
                                  .command = argv + i + 1,
                                  .policy_hash = policy_hash,

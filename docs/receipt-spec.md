@@ -23,7 +23,7 @@ Every field is required. An unknown field makes the receipt invalid.
 | `key_id` | SHA-256 of the decoded `public_key`, 64 lowercase hex digits |
 | `public_key` | Base64 of the signer's DER SubjectPublicKeyInfo |
 | `timestamp_utc` | `YYYY-MM-DDTHH:MM:SSZ`, from the signer's own clock |
-| `platform` | Object with exactly `os` (`linux`, `macos`), `arch` (`x86_64`, `arm64`), `backend` and `backend_version` (non-empty strings) |
+| `platform` | Object with exactly `os` (`linux`, `macos`), `arch` (`x86_64`, `arm64`), `backend` and `backend_version` (non-empty string). `backend` must be `landlock` on `linux` and `seatbelt` on `macos` |
 | `command` | Array of strings with at least one element. The first is not empty |
 | `exit_code` | Integer from 0 to 255 |
 | `policy_hash` | 64 lowercase hex digits |
@@ -48,7 +48,7 @@ No string may contain U+0000.
 ## Verifying
 
 1. Reject files over 1 MiB, then parse strictly.
-2. Check every field against the table.
+2. Check every field against the table. A receipt that names no sandbox (`none`), an unknown one, or one from the wrong operating system is invalid.
 3. Serialize the parsed object with JCS and require it to equal the file, byte for byte.
 4. Check `key_id` against `public_key`.
 5. Verify the signature.

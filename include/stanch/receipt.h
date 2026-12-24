@@ -9,6 +9,12 @@
 #define ST_RECEIPT_MAX ((size_t)1024 * 1024)
 #define ST_RECEIPT_FILE "stanch_receipt.json"
 #define ST_ARCHIVE_DIR ".stanch/receipts"
+/* The only backend names a receipt may carry, one for each operating system. */
+#ifdef __APPLE__
+#define ST_BACKEND "seatbelt"
+#else
+#define ST_BACKEND "landlock"
+#endif
 
 /* Values recorded by the caller. Signing fills in everything else. */
 typedef struct {

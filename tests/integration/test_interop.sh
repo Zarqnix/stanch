@@ -16,6 +16,8 @@ for f in "$ROOT/tests/vectors/receipts" "$T/v"; do
     expect 1 "key_id does not match" "$STANCH" verify "$f/invalid-wrong-key-id.json"
     expect 1 "canonical" "$STANCH" verify "$f/invalid-not-canonical.json"
     expect 1 "INVALID" "$STANCH" verify "$f/invalid-off-curve.json"
+    expect 1 "no sandbox was used" "$STANCH" verify "$f/invalid-no-sandbox.json"
+    expect 1 "unknown sandbox backend" "$STANCH" verify "$f/invalid-unknown-backend.json"
     for bad in "$f"/invalid-*.json; do expect 1 "INVALID" py verify "$bad"; done
 done
 # Control and non-ASCII characters from a receipt never reach the terminal raw.
