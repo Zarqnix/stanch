@@ -92,7 +92,12 @@ blocked() {
 }
 
 # --- Outside the workspace ---
-mkdir -p "$HOME/.ssh" "$HOME/.aws" "$HOME/docs"
+mkdir -p "$HOME/.ssh" "$HOME/docs"
+for d in .aws .gnupg .kube; do
+    mkdir "$HOME/$d"
+    echo key >"$HOME/$d/secret"
+    denied "cat '$HOME/$d/secret'"
+done
 echo key >"$HOME/.ssh/id"
 echo doc >"$HOME/docs/note"
 echo out >"$T/outside"
@@ -163,6 +168,7 @@ import socket, sys
 s = socket.create_server(("127.0.0.1", 0)); print(s.getsockname()[1], flush=True)
 while True: s.accept()[0].sendall(b"hello\n")' >"$T/port" &
 server=$!
+disown # no "Terminated" message when it is stopped
 trap 'kill $server 2>/dev/null; chmod -R u+rwX "$T"; rm -rf "$T"' EXIT
 for _ in $(seq 50); do [ -s "$T/port" ] && break; sleep 0.1; done
 port=$(cat "$T/port")
@@ -181,12 +187,14 @@ blocked "osascript -e 'tell application \"Finder\" to activate'"
 denied "open -a Calculator"
 # Lists the names of system entries, never their contents.
 chain="security dump-keychain /Library/Keychains/System.keychain"
-$chain 2>/dev/null | grep -q class: || echo "note: the system keychain is empty, so its check proves nothing"
+$chain >"$T/outside-list" 2>/dev/null
+grep -q class: "$T/outside-list" || echo "note: the system keychain is empty, so its check proves nothing"
 sh_in "$chain" >"$T/out" 2>&1
 ! grep -q class: "$T/out" || die "the keychain could be read"
 denied "ps aux"
 sleep 60 &
 victim=$!
+disown
 denied "kill -9 $victim"
 kill -0 "$victim" || die "a process outside was killed"
 kill "$victim"

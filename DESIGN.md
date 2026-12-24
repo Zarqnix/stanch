@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| Status | **Milestone 0 approved on 2026-12-24**, including D1–D12. Milestone 1 approved the same day: see [docs/milestone-1-review.md](docs/milestone-1-review.md) |
+| Status | **Milestone 0 approved on 2026-12-24**, including D1–D12. Milestone 1 approved the same day: see [docs/milestone-1-review.md](docs/milestone-1-review.md). |
 | Date | 2026-12-24 |
 | Owner | Zarqnix Private Limited |
 
@@ -386,6 +386,7 @@ A chain detects edited or removed links in the middle. It cannot reveal that a u
 - **No keychain, LaunchServices or launchd.** Each could act outside the sandbox. `open`, `osascript` and keychain logins therefore fail.
 - **Other programs' details stay hidden.** The process list with arguments and environment is not readable.
 - **`.env` files** can be seen in a listing, but not read or changed.
+- **Redirected files** outside the workspace work. The command may also ask for their size and type, which macOS 27 requires.
 - **`~/.gitconfig` is not readable.** Stanch passes only the user's Git name and email to the command.
 
 **Refusal counting [R7].** Seatbelt reports refusals to the macOS system log, and macOS can lose those reports without saying so. An exact count is therefore not possible. Receipts from macOS carry a **minimum**, and `refusal_count` is always null. The measurements are in [docs/milestone-2-refusal-counting.md](docs/milestone-2-refusal-counting.md).
@@ -651,11 +652,13 @@ signed tag
 
 ## 10. Support matrix
 
-Nothing is supported yet. A row changes only when a recorded test passes. Receipt handling is already tested on macOS 15 and Ubuntu 22.04 and 24.04, but a platform counts as supported only once its sandbox works.
+A row changes only when a recorded test passes. Receipt handling is tested on macOS 15 and Ubuntu 22.04 and 24.04, but a platform counts only once its sandbox works. Nothing has been released yet.
 
 | Platform or agent | Status |
 |---|---|
-| macOS (arm64, x86_64) | Not built |
+| macOS 15 (arm64, x86_64) | Sandbox passes `selfcheck` and the escape suite |
+| macOS 27 (arm64) | Sandbox passes `selfcheck` and the escape suite |
+| macOS, other versions | Untested |
 | Ubuntu 24.04 (x86_64, arm64) | Not built |
 | Ubuntu 22.04 with HWE kernel | Not built |
 | Ubuntu 22.04 with 5.15 kernel | Planned refusal, exit 71 |
