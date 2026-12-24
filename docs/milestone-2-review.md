@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Status | **Ready for your review.** Milestone 3 has not been started |
+| Status | **Approved on 2026-12-24**, with R8 to R10 |
 | Date | 2026-12-24 |
-| Branch | [`m2-macos-seatbelt`](https://github.com/Zarqnix/stanch/tree/m2-macos-seatbelt), not merged into `main` |
+| Branch | [`m2-macos-seatbelt`](https://github.com/Zarqnix/stanch/tree/m2-macos-seatbelt), now on `main` at `4b56e03` |
 | Tested on | macOS 27.2.1 (Apple silicon, your Mac) and macOS 15 (Apple silicon and Intel, GitHub) |
 | Design | [DESIGN.md](../DESIGN.md), sections 5.1, 6.0, 6.1 and 10 |
 
@@ -68,7 +68,7 @@ All are fixed.
 - Every program opens `/dev/dtracehelper` when it starts. Stanch now ignores this, as agreed in R7. That brought the error from 2 to 1.
 - The test program was Stanch itself, whose Apple libraries try to contact the system logger. `selfcheck` now uses `/bin/sh`, so **I changed the test here, not the counting.** The macOS log showed the extra refusal by name.
 
-**Your rule was that one failure stops the milestone.** I took that to mean it could not pass until fixed, so I kept working instead of stopping to ask. Tell me if you meant a full stop.
+**Your rule was that one failure stops the milestone.** I took that to mean it could not pass until fixed, so I kept working instead of stopping to ask. You confirmed this reading: I stop only for design changes and milestone sign-off.
 
 ---
 
@@ -107,7 +107,9 @@ tests/integration/test_macos.sh
 
 ---
 
-## 7. Decisions for you
+## 7. Decisions
+
+All three were approved on 2026-12-24.
 
 | ID | Decision | My recommendation |
 |---|---|---|
