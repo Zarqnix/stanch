@@ -1,7 +1,8 @@
 /* SPDX-License-Identifier: Apache-2.0 */
 /* Triggers a known number of sandbox refusals. Prints how many calls really
  * failed with EPERM, which is the true count to compare the log against.
- * usage: burst <same|distinct|write|mixed> <count> <processes> <path prefix> */
+ * usage: burst <same|distinct|write|mixed> <count> <processes> <path prefix> <pause>
+ * The pause is in microseconds, between attempts. */
 #include <errno.h>
 #include <fcntl.h>
 #include <stdio.h>
@@ -29,9 +30,9 @@ static int attempt(const char *mode, const char *prefix, int id) {
 }
 
 int main(int argc, char **argv) {
-    if (argc != 5)
+    if (argc != 6)
         return 64;
-    int count = atoi(argv[2]), procs = atoi(argv[3]), fd[2];
+    int pause_us = atoi(argv[5]), count = atoi(argv[2]), procs = atoi(argv[3]), fd[2];
     if (count < 0 || procs < 1 || pipe(fd) != 0)
         return 64;
     for (int p = 0; p < procs; p++) {
@@ -45,6 +46,8 @@ int main(int argc, char **argv) {
                 if (r < 0)
                     _exit(1);
                 refused += r;
+                if (pause_us > 0)
+                    usleep((useconds_t)pause_us);
             }
             _exit(write(fd[1], &refused, sizeof refused) == sizeof refused ? 0 : 1);
         }

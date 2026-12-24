@@ -24,7 +24,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [macos-15, macos-15-intel]
+        os: [macos-14, macos-26, macos-15-intel]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 15
     steps:
@@ -40,4 +40,4 @@ jobs:
           sudo sysadminctl -addUser stanchtest -password "$(uuidgen)" 2>&1 | tail -2
           d=$(mktemp -d /tmp/stanch.XXXXXX) && cp burst prototypes/m2-refusals/measure.py "$d" && chmod 755 "$d" "$d"/*
           sudo chown -R stanchtest "$d"
-          cd "$d" && sudo -u stanchtest -H /usr/bin/python3 measure.py ./burst ./out
+          cd "$d" && sudo -u stanchtest -H /usr/bin/python3 measure.py ./burst ./out one
