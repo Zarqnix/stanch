@@ -86,7 +86,7 @@ bool st_signer_generate(st_buf *encoded, st_err *err) {
         st_buf_add(encoded, raw, sizeof raw);
     else
         st_err_set(err, "the Security framework could not create a P-256 key");
-    memset_s(raw, sizeof raw, 0, sizeof raw);
+    st_wipe(raw, sizeof raw);
     release(data);
     release(key);
     release(attrs);

@@ -370,3 +370,9 @@ void st_print_escaped(const char *s, size_t n) {
         n -= k;
     }
 }
+
+void st_wipe(void *p, size_t n) {
+    volatile uint8_t *b = p;
+    while (n > 0)
+        b[--n] = 0;
+}

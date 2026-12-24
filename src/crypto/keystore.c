@@ -70,9 +70,7 @@ static bool create_key(int dirfd, st_err *err) {
         }
         unlinkat(dirfd, tmp, 0);
     }
-    /* Clear through a volatile pointer so the write is not optimized away. */
-    for (volatile char *p = enc.p; p < enc.p + enc.len; p++)
-        *p = 0;
+    st_wipe(enc.p, enc.len);
     st_buf_free(&enc);
     free(tmp);
     return ok;
@@ -125,8 +123,7 @@ st_signer *st_keystore_open(const char *dir, st_err *err) {
         n += (size_t)r;
     }
     signer = st_signer_decode(raw, n, err);
-    for (volatile char *p = raw; p < raw + n; p++)
-        *p = 0;
+    st_wipe(raw, n);
 out:
     if (fd >= 0)
         close(fd);

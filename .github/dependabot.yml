@@ -11,6 +11,10 @@ updates:
         patterns: ["*"]
   - package-ecosystem: pip
     directory: /tests/interop
+    ignore:
+      # Later versions have no wheels for Intel Macs.
+      - dependency-name: cryptography
+        versions: [">=49"]
     schedule:
       interval: weekly
     cooldown:

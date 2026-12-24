@@ -92,4 +92,7 @@ void st_print_escaped(const char *s, size_t n);
 
 void st_random(uint8_t *out, size_t n);
 
+/* Clears secrets. Unlike memset, it cannot be optimized away. */
+void st_wipe(void *p, size_t n);
+
 #endif
