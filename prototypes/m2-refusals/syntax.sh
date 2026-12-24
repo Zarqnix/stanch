@@ -92,32 +92,35 @@ cat >c.c <<'C'
 #include <stdlib.h>
 #include <unistd.h>
 #include <signal.h>
-#include <libproc.h>
+#include <errno.h>
+#include <string.h>
 extern int sandbox_check(pid_t, const char *, int, ...);
 extern const int SANDBOX_CHECK_NO_REPORT;
+/* c <pid of a confined process> <allowed> <denied> ... */
 int main(int c, char **v) {
-    (void)c;
-    int n = proc_listallpids(NULL, 0) + 100, hits = 0;
-    pid_t *p = calloc((size_t)n, sizeof *p);
-    n = proc_listallpids(p, n * (int)sizeof *p);
-    int f = 1 | SANDBOX_CHECK_NO_REPORT;
-    for (int i = 0; i < n; i++) {
-        int a = sandbox_check(p[i], "file-write-data", f, v[1]);
-        int b = sandbox_check(p[i], "file-write-data", f, v[2]);
-        if (a == 0 && b == 1) { hits++; printf("hit pid %d\n", p[i]); }
-    }
-    printf("%d pids, %d hits, own a=%d b=%d\n", n, hits, sandbox_check(getpid(), "file-write-data", f, v[1]), sandbox_check(getpid(), "file-write-data", f, v[2]));
+    pid_t pid = atoi(v[1]);
+    const char *ops[] = {"file-write-data", "file-write*", "file-write-create", "file-read-data"};
+    int fl[] = {1, 1 | SANDBOX_CHECK_NO_REPORT};
+    for (int k = 0; k < 2; k++)
+        for (int o = 0; o < 4; o++)
+            for (int a = 2; a < c; a++) {
+                errno = 0;
+                int r = sandbox_check(pid, ops[o], fl[k], v[a]), e = errno;
+                errno = 0;
+                int q = sandbox_check(getpid(), ops[o], fl[k], v[a]);
+                printf("%-18s flags %#x %-10s confined %d (errno %d)  self %d (errno %d)\n", ops[o], (unsigned)fl[k], strrchr(v[a], '/') + 1, r, e, q, errno);
+            }
+    printf("any sandbox: confined %d self %d\n", sandbox_check(pid, NULL, 0), sandbox_check(getpid(), NULL, 0));
     return 0;
 }
 C
 cc -o c c.c || echo "sandbox_check does not link"
-mkdir in out
+mkdir in out; echo x >in/f; echo x >out/g
 F='(version 1)(deny default)(allow process* file-read* sysctl-read mach-lookup)(allow file-write* (subpath "'$W'/in"))'
 /usr/bin/sandbox-exec -p "$F" /usr/bin/perl -e 'use POSIX; exit if fork; setsid; exit if fork; sleep 8' &
 sleep 1.5
-echo "fingerprint of a detached process (expect 1 hit):"
-pgrep -fl 'sleep 8' | head
-./c "$W/in/x" "$W/out/x"
+echo "asking about a detached confined process (want: in and f 0, out and g 1, self 0):"
+./c "$(pgrep -f 'exit if fork; sleep 8' | tail -1)" "$W/in" "$W/out" "$W/in/f" "$W/out/g" "$W/in/none"
 echo "log --start formats:"
 for s in "$(date '+%Y-%m-%d %H:%M:%S%z')" "@$(date +%s)"; do
     /usr/bin/log show --style ndjson --start "$s" --predicate 'processID == 0' 2>&1 | tail -1 | cut -c1-160

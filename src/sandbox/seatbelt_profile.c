@@ -246,7 +246,7 @@ void st_profile_command(const st_profile_spec *s, st_buf *b, st_strv *params) {
     }
     add_line(b, " ", msg, ")\n");
     /* TIOCSTI types into the terminal, as if the user had. */
-    st_buf_str(b, "(deny file-ioctl (ioctl-command (_IOW \"t\" 114 1)) ");
+    st_buf_str(b, "(deny file-ioctl (ioctl-command TIOCSTI) ");
     add_line(b, "", msg, ")\n");
     st_buf_str(b, quiet_rules);
     free(msg);

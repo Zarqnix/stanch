@@ -34,6 +34,7 @@ denied() {
 }
 
 # --- Ordinary work ---
+run true >"$T/out" 2>&1 || { cat "$T/out" >&2; echo "FAIL test_macos: the sandbox does not start" >&2; exit 1; }
 allowed 'echo hi >new.txt && cat new.txt && mkdir -p a/b && mv new.txt a/b/ && rm a/b/new.txt'
 allowed 'echo x >"$TMPDIR/scratch" && cat "$TMPDIR/scratch"'
 allowed 'ls -la . >/dev/null && find . >/dev/null && id >/dev/null && date >/dev/null'
