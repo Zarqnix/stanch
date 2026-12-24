@@ -17,7 +17,9 @@ static st_receipt_input sample(void) {
                               .exit_code = 3,
                               .policy_hash = H64,
                               .network_mode = "none",
-                              .refusal_count = 1500,
+                              /* An exact count is only valid on Linux. */
+                              .refusal_count = strcmp(ST_BACKEND, "landlock") == 0 ? 1500 : -1,
+                              .refusal_count_min = 1500,
                               .git_head_sha = H40,
                               .git_diff_sha256 = H64};
 }
@@ -97,18 +99,41 @@ static bool resigned_is_valid(const st_buf *good, const st_signer *k, const char
     return ok;
 }
 
+#define PLATFORM_JSON(os, backend)                                                                 \
+    "{\"arch\":\"arm64\",\"backend\":\"" backend "\",\"backend_version\":\"1\",\"os\":\"" os "\"}"
 #define PLATFORM(os, backend)                                                                      \
-    {                                                                                              \
-        "platform", "{\"arch\":\"arm64\",\"backend\":\"" backend                                   \
-                    "\",\"backend_version\":\"1\",\"os\":\"" os "\"}"                              \
+    { "platform", PLATFORM_JSON(os, backend) }
+
+/* The same document as if signed on Linux. The signature no longer matches, but
+ * resigned_is_valid() replaces it. */
+static void relabel(const st_buf *good, st_buf *out) {
+    st_err err;
+    st_json *doc = st_json_parse(good->p, good->len, &err), *copy = st_json_new(ST_OBJ);
+    for (size_t i = 0; i < doc->n; i++) {
+        const char *name = doc->key[i].p;
+        st_buf b = {0};
+        if (strcmp(name, "platform") == 0)
+            st_buf_str(&b, PLATFORM_JSON("linux", "landlock"));
+        else if (strcmp(name, "refusal_count") == 0)
+            st_buf_str(&b, "1500");
+        else
+            st_jcs_write(doc->item[i], NULL, &b);
+        st_json_set(copy, name, st_json_parse(b.p, b.len, &err));
+        st_buf_free(&b);
     }
+    st_jcs_write(copy, NULL, out);
+    st_json_free(copy);
+    st_json_free(doc);
+}
 
 static void test_schema(const st_buf *good, const st_signer *k) {
     static const char *const ok[][2] = {
         {"exit_code", "255"},
         PLATFORM("linux", "landlock"),
-        PLATFORM("macos", "seatbelt"),
         {"refusal_count", "null"},
+        {"refusal_count_min", "null"},
+        {"refusal_count_min", "0"},
+        {"refusal_count_min", "1500"},
         {"previous_receipt_hash", "\"" H64 "\""},
         {"timestamp_utc", "\"2028-02-29T23:59:59Z\""},
         {"git_head_sha", "\"" H64 "\""},
@@ -126,6 +151,12 @@ static void test_schema(const st_buf *good, const st_signer *k) {
         {"exit_code", "null"},
         {"refusal_count", "-1"},
         {"refusal_count", "\"0\""},
+        {"refusal_count", NULL},
+        {"refusal_count_min", "-1"},
+        {"refusal_count_min", "\"0\""},
+        {"refusal_count_min", "1501"}, /* above the exact count */
+        {"refusal_count_min", NULL},
+        PLATFORM("macos", "seatbelt"), /* the count is exact */
         {"policy_hash", "null"},
         {"policy_hash", "\"" H40 "\""},
         {"network_mode", "\"open\""},
@@ -184,7 +215,11 @@ void test_receipt(void) {
     CHECK(r.previous_receipt_hash == NULL);
     st_receipt_free(&r);
     test_tamper(&good);
-    test_schema(&good, k);
+    /* These start from a receipt with an exact count, so name Linux. */
+    st_buf linux_doc = {0};
+    relabel(&good, &linux_doc);
+    test_schema(&linux_doc, k);
+    st_buf_free(&linux_doc);
 
     in.command = (char *[]){"bad\xff", NULL};
     CHECK(!st_receipt_sign(&in, k, &tmp, &err));
@@ -194,18 +229,30 @@ void test_receipt(void) {
     st_buf_free(&tmp);
     in = sample();
     in.refusal_count = -1;
+    in.refusal_count_min = 2;
     CHECK(st_receipt_sign(&in, k, &tmp, &err));
-    CHECK(strstr(tmp.p, "\"refusal_count\":null") != NULL);
+    CHECK(strstr(tmp.p, "\"refusal_count\":null,\"refusal_count_min\":2,") != NULL);
+    CHECK(resigned_is_valid(&tmp, k, "platform", PLATFORM_JSON("macos", "seatbelt")));
+    CHECK(resigned_is_valid(&tmp, k, "platform", PLATFORM_JSON("linux", "landlock")));
+    CHECK(resigned_is_valid(&tmp, k, "refusal_count_min", "null"));
+    st_buf_free(&tmp);
+    in.refusal_count = 1; /* below the minimum of 2 */
+    CHECK(!st_receipt_sign(&in, k, &tmp, &err));
     st_buf_free(&tmp);
     CHECK(!valid("[]", 2));
 
     /* Fixtures made by the independent Python implementation. */
-    CHECK(st_read_file("tests/vectors/receipts/valid.json", ST_RECEIPT_MAX, &tmp, &err) ==
-          ST_READ_OK);
-    CHECK(valid(tmp.p, tmp.len));
-    st_buf_free(&tmp);
-    static const char *const invalid[] = {"high-s",    "wrong-key-id", "not-canonical",
-                                          "off-curve", "no-sandbox",   "unknown-backend"};
+    static const char *const fixtures[] = {"valid", "valid-macos-minimum"};
+    for (size_t i = 0; i < sizeof fixtures / sizeof *fixtures; i++) {
+        char *path = st_asprintf("tests/vectors/receipts/%s.json", fixtures[i]);
+        CHECK(st_read_file(path, ST_RECEIPT_MAX, &tmp, &err) == ST_READ_OK);
+        CHECK(valid(tmp.p, tmp.len));
+        st_buf_free(&tmp);
+        free(path);
+    }
+    static const char *const invalid[] = {"high-s",          "wrong-key-id",     "not-canonical",
+                                          "off-curve",       "no-sandbox",       "unknown-backend",
+                                          "count-below-min", "macos-exact-count"};
     for (size_t i = 0; i < sizeof invalid / sizeof *invalid; i++) {
         char *path = st_asprintf("tests/vectors/receipts/invalid-%s.json", invalid[i]);
         CHECK(st_read_file(path, ST_RECEIPT_MAX, &tmp, &err) == ST_READ_OK);

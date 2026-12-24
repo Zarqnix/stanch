@@ -25,7 +25,9 @@ typedef struct {
     int exit_code;
     const char *policy_hash;
     const char *network_mode;
-    int64_t refusal_count; /* negative: unknown, recorded as null */
+    /* Negative means unknown and is recorded as null. Zero is a claim. */
+    int64_t refusal_count;     /* exact; always unknown on macOS */
+    int64_t refusal_count_min; /* at least this many */
     const char *git_head_sha;
     const char *git_diff_sha256;
     const char *previous_receipt_hash;

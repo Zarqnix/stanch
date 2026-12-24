@@ -149,10 +149,10 @@ static void print_value(const char *label, const st_json *v) {
 }
 
 static void print_receipt(const st_receipt *r) {
-    static const char *const fields[] = {"key_id",       "timestamp_utc",        "command",
-                                         "exit_code",    "network_mode",         "refusal_count",
-                                         "policy_hash",  "git_head_sha",         "git_diff_sha256",
-                                         "tool_version", "previous_receipt_hash"};
+    static const char *const fields[] = {
+        "key_id",       "timestamp_utc",   "command",           "exit_code",
+        "network_mode", "refusal_count",   "refusal_count_min", "policy_hash",
+        "git_head_sha", "git_diff_sha256", "tool_version",      "previous_receipt_hash"};
     printf("%-22s %s\n", "receipt_hash", r->hash);
     for (size_t i = 0; i < sizeof fields / sizeof *fields; i++)
         print_value(fields[i], st_json_get(r->doc, fields[i]));

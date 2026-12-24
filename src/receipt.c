@@ -135,6 +135,7 @@ static const struct {
     {"policy_hash", hex64},
     {"network_mode", is_network_mode},
     {"refusal_count", is_count_or_null},
+    {"refusal_count_min", is_count_or_null},
     {"git_head_sha", object_id_or_null},
     {"git_diff_sha256", hex64_or_null},
     {"previous_receipt_hash", hex64_or_null},
@@ -156,6 +157,24 @@ static bool check_backend(const st_json *platform, st_err *err) {
     else
         st_err_set(err, "unknown sandbox backend for %s: %.60s", os, backend);
     return false;
+}
+
+/* macOS can lose log events without saying so, so no exact count can be trusted
+ * there. Elsewhere the exact count can never be below the minimum. */
+static bool check_refusals(const st_json *doc, st_err *err) {
+    const st_json *exact = st_json_get(doc, "refusal_count");
+    const st_json *min = st_json_get(doc, "refusal_count_min");
+    if (exact->type == ST_NULL)
+        return true;
+    if (strcmp(st_json_cstr(st_json_get(st_json_get(doc, "platform"), "os")), "macos") == 0) {
+        st_err_set(err, "refusal_count must be null on macos");
+        return false;
+    }
+    if (min->type != ST_NULL && exact->integer < min->integer) {
+        st_err_set(err, "refusal_count is lower than refusal_count_min");
+        return false;
+    }
+    return true;
 }
 
 static bool check_schema(const st_json *doc, st_err *err) {
@@ -184,10 +203,14 @@ static bool check_schema(const st_json *doc, st_err *err) {
         st_err_set(err, "git_diff_sha256 is set without git_head_sha");
         return false;
     }
-    return check_backend(st_json_get(doc, "platform"), err);
+    return check_backend(st_json_get(doc, "platform"), err) && check_refusals(doc, err);
 }
 
 /* ---- Signing ---- */
+
+static st_json *count_or_null(int64_t n) {
+    return n < 0 ? st_json_new(ST_NULL) : st_json_int(n);
+}
 
 bool st_receipt_sign(const st_receipt_input *in, const st_signer *signer, st_buf *out,
                      st_err *err) {
@@ -238,8 +261,8 @@ bool st_receipt_sign(const st_receipt_input *in, const st_signer *signer, st_buf
     st_json_set(doc, "exit_code", st_json_int(in->exit_code));
     st_json_set(doc, "policy_hash", st_json_str(in->policy_hash));
     st_json_set(doc, "network_mode", st_json_str(in->network_mode));
-    st_json_set(doc, "refusal_count",
-                in->refusal_count < 0 ? st_json_new(ST_NULL) : st_json_int(in->refusal_count));
+    st_json_set(doc, "refusal_count", count_or_null(in->refusal_count));
+    st_json_set(doc, "refusal_count_min", count_or_null(in->refusal_count_min));
     st_json_set(doc, "git_head_sha", st_json_str_or_null(in->git_head_sha));
     st_json_set(doc, "git_diff_sha256", st_json_str_or_null(in->git_diff_sha256));
     st_json_set(doc, "previous_receipt_hash", st_json_str_or_null(in->previous_receipt_hash));

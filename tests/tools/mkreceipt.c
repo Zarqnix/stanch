@@ -62,6 +62,7 @@ int main(int argc, char **argv) {
                                  .policy_hash = policy_hash,
                                  .network_mode = "none",
                                  .refusal_count = -1,
+                                 .refusal_count_min = 7,
                                  .git_head_sha = head,
                                  .git_diff_sha256 = head ? diff : NULL,
                                  .previous_receipt_hash = chain ? prev : NULL};

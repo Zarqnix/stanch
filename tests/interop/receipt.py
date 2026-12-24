@@ -36,6 +36,14 @@ def verify(data):
         raise ValueError("not canonical")
     if (doc["platform"]["os"], doc["platform"]["backend"]) not in BACKENDS:
         raise ValueError("no known sandbox")
+    exact, least = doc["refusal_count"], doc["refusal_count_min"]
+    for n in (exact, least):
+        if n is not None and (type(n) is not int or n < 0):
+            raise ValueError("bad refusal count")
+    if exact is not None and doc["platform"]["os"] == "macos":
+        raise ValueError("exact refusal count on macos")
+    if None not in (exact, least) and exact < least:
+        raise ValueError("refusal_count is lower than refusal_count_min")
     spki = base64.b64decode(doc["public_key"], validate=True)
     if hashlib.sha256(spki).hexdigest() != doc["key_id"]:
         raise ValueError("key_id mismatch")
@@ -73,13 +81,18 @@ def vectors(out):
                      "backend_version": "1"},
         "command": ["printf", "caf\u00e9 \U0001f600 \"q\" \\ \n\t\x01\x7f"],
         "exit_code": 0, "policy_hash": "a" * 64, "network_mode": "allowlist",
-        "refusal_count": 5000, "git_head_sha": "b" * 40, "git_diff_sha256": "c" * 64,
+        "refusal_count": 5000, "refusal_count_min": 5000, "git_head_sha": "b" * 40, "git_diff_sha256": "c" * 64,
         "previous_receipt_hash": None,
     }
     (out / "valid.json").write_bytes(sign(key, doc))
     (out / "invalid-high-s.json").write_bytes(sign(key, doc, high_s=True))
     (out / "invalid-wrong-key-id.json").write_bytes(sign(key, {**doc, "key_id": "d" * 64}))
     (out / "invalid-not-canonical.json").write_bytes(sign(key, doc) + b"\n")
+    (out / "invalid-count-below-min.json").write_bytes(sign(key, {**doc, "refusal_count": 4999}))
+    mac = {**doc, "platform": {**doc["platform"], "os": "macos", "backend": "seatbelt"}}
+    (out / "invalid-macos-exact-count.json").write_bytes(sign(key, mac))
+    (out / "valid-macos-minimum.json").write_bytes(
+        sign(key, {**mac, "refusal_count": None, "refusal_count_min": 1384}))
     for name, backend in (("no-sandbox", "none"), ("unknown-backend", "fixture")):
         platform = {**doc["platform"], "backend": backend}
         (out / f"invalid-{name}.json").write_bytes(sign(key, {**doc, "platform": platform}))

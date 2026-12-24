@@ -28,11 +28,16 @@ Every field is required. An unknown field makes the receipt invalid.
 | `exit_code` | Integer from 0 to 255 |
 | `policy_hash` | 64 lowercase hex digits |
 | `network_mode` | `none`, `allow` or `allowlist` |
-| `refusal_count` | Integer of at least 0, or null if the count could not be confirmed |
+| `refusal_count` | The exact number of refused operations (integer of at least 0), or null if it is not known. Always null on `macos` |
+| `refusal_count_min` | At least this many operations were refused (integer of at least 0), or null if nothing is known |
 | `git_head_sha` | Commit where the run started (40 or 64 lowercase hex digits), or null |
 | `git_diff_sha256` | 64 lowercase hex digits, or null. Always null if `git_head_sha` is null |
 | `previous_receipt_hash` | SHA-256 of the previous receipt file, or null |
 | `signature` | Base64 of the 64-byte signature |
+
+If neither refusal field is null, `refusal_count` must be at least `refusal_count_min`.
+
+**What the minimum means.** macOS can drop log events without reporting it, so its receipts give a minimum instead of an exact count. A low minimum is not evidence that few operations were refused, and null is not zero.
 
 No string may contain U+0000.
 
@@ -48,7 +53,7 @@ No string may contain U+0000.
 ## Verifying
 
 1. Reject files over 1 MiB, then parse strictly.
-2. Check every field against the table. A receipt that names no sandbox (`none`), an unknown one, or one from the wrong operating system is invalid.
+2. Check every field against the table. A receipt that names no sandbox (`none`), an unknown one, or one from the wrong operating system is invalid, and so is one whose two refusal fields contradict each other.
 3. Serialize the parsed object with JCS and require it to equal the file, byte for byte.
 4. Check `key_id` against `public_key`.
 5. Verify the signature.
