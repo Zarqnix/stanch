@@ -24,7 +24,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [macos-14, macos-26, macos-15-intel]
+        os: [macos-15-intel, macos-15, macos-26]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 15
     steps:
@@ -32,12 +32,4 @@ jobs:
         with:
           persist-credentials: false
       - run: sw_vers && cc -std=c11 -D_DARWIN_C_SOURCE -Wall -Wextra -Werror -O2 -o burst prototypes/m2-refusals/burst.c
-      - name: Admin account
-        run: python3 prototypes/m2-refusals/measure.py ./burst out/admin
-      - name: Standard account
-        if: always()
-        run: |
-          sudo sysadminctl -addUser stanchtest -password "$(uuidgen)" 2>&1 | tail -2
-          d=$(mktemp -d /tmp/stanch.XXXXXX) && cp burst prototypes/m2-refusals/measure.py "$d" && chmod 755 "$d" "$d"/*
-          sudo chown -R stanchtest "$d"
-          cd "$d" && sudo -u stanchtest -H /usr/bin/python3 measure.py ./burst ./out one
+      - run: python3 prototypes/m2-refusals/diagnose.py ./burst out
