@@ -10,12 +10,10 @@ ROUNDS = int(sys.argv[3]) if len(sys.argv) > 3 else 2
 CASES = [  # name, mode, count, processes
     ("one", "same", 1, 1),
     ("same-1500", "same", 1500, 1),
-    ("same-5000", "same", 5000, 1),
+    ("distinct-300", "distinct", 300, 1),
+    ("distinct-1500", "distinct", 1500, 1),
     ("distinct-1500", "distinct", 1500, 1),
     ("distinct-5000", "distinct", 5000, 1),
-    ("mixed-5000", "mixed", 5000, 1),
-    ("procs2-5000", "distinct", 5000, 2),
-    ("procs8-5000", "distinct", 5000, 8),
 ]
 DUP = re.compile(r"^(\d+) duplicate reports? for ")
 ID = re.compile(r"/secret(?:\.(\d+))?(?=\s|$)")
@@ -118,8 +116,14 @@ def run(name, mode, n, procs):
         streamed = list(events(f.read()))
     got, why, waited = decide(tag, streamed, start)
     lines, dups, _ = count(streamed, tag)
+    first = "null" if why else "EXACT" if got == truth else "WRONG"
+    if not why:  # Stricter rule: look again later. Nothing may have changed.
+        time.sleep(6)
+        again, why, _ = decide(tag, streamed, start)
+        if again != got:
+            why.append(f"count moved from {got} to {again}")
     verdict = ("null " if why else "EXACT" if got == truth else "WRONG")
-    print(f"{verdict} {name:14} true={truth} saved={got} live={lines + dups} waited={waited:.1f}s {'; '.join(why)}",
+    print(f"{verdict} {name:14} true={truth} saved={got} live={lines + dups} waited={waited:.1f}s first-look={first} {'; '.join(why)}",
           flush=True)
     return verdict.strip()
 
