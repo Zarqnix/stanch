@@ -1,0 +1,15 @@
+# Checks that find bugs. Style is left to clang-format.
+Checks: >
+  -*,bugprone-*,cert-*,clang-analyzer-*,concurrency-*,misc-redundant-expression,
+  misc-unused-parameters,performance-*,portability-*,
+  -bugprone-easily-swappable-parameters,
+  -bugprone-assignment-in-if-condition,
+  -bugprone-multi-level-implicit-pointer-conversion,
+  -bugprone-branch-clone,
+  -clang-analyzer-security.insecureAPI.DeprecatedOrUnsafeBufferHandling,
+  -concurrency-mt-unsafe,
+  -cert-err33-c,
+  -bugprone-narrowing-conversions,
+  -bugprone-sizeof-expression,
+  -bugprone-suspicious-missing-comma
+HeaderFilterRegex: '(src|include)/.*'

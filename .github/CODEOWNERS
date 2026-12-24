@@ -1,0 +1,6 @@
+# Security-critical paths always need an owner's review.
+*                @zarqnix-admin
+/.github/        @zarqnix-admin
+/packaging/      @zarqnix-admin
+/src/crypto/     @zarqnix-admin
+/src/sandbox/    @zarqnix-admin

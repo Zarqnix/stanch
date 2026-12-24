@@ -1,0 +1,9 @@
+[filesystem]
+read = ["~/.config/tool", "/opt/x"]
+write = ["~/.claude"]
+allow_env_templates = [".env.example"]
+[network]
+mode = "allowlist"
+allow = ["a.example:8443"]
+[environment]
+pass = ["KEY"]

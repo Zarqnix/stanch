@@ -1,0 +1,50 @@
+/* SPDX-License-Identifier: Apache-2.0 */
+#include "sandbox/sandbox.h"
+#include "stanch/cli.h"
+
+#include <stdio.h>
+#include <stdlib.h>
+#include <sys/utsname.h>
+
+static int version(void) {
+    struct utsname u;
+    char *backend = st_sandbox_describe();
+    if (uname(&u) != 0)
+        return ST_EXIT_INTERNAL;
+    printf("stanch %s\nplatform: %s %s\nsandbox: %s\n", ST_VERSION, u.sysname, u.machine, backend);
+    free(backend);
+    return ST_EXIT_OK;
+}
+
+int main(int argc, char **argv) {
+    st_cli c;
+    st_err err;
+    if (!st_cli_parse(argc, argv, &c, &err)) {
+        fprintf(stderr, "stanch: %s\nTry: stanch --help\n", err.msg);
+        return ST_EXIT_USAGE;
+    }
+    int code = ST_EXIT_OK;
+    switch (c.cmd) {
+    case ST_CMD_RUN:
+    case ST_CMD_MCP:
+        code = st_cmd_run(&c);
+        break;
+    case ST_CMD_VERIFY:
+        code = st_cmd_verify(&c);
+        break;
+    case ST_CMD_SELFCHECK:
+        if (!st_sandbox_probe(&err)) {
+            fprintf(stderr, "stanch: refused: %s\n", err.msg);
+            code = ST_EXIT_REFUSED;
+        }
+        break;
+    case ST_CMD_VERSION:
+        code = version();
+        break;
+    case ST_CMD_HELP:
+        st_cli_usage();
+        break;
+    }
+    st_cli_free(&c);
+    return code;
+}
