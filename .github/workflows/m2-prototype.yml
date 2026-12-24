@@ -33,7 +33,12 @@ jobs:
       - run: sw_vers; prototypes/m2-refusals/syntax.sh
       - id: build
         if: ${{ !cancelled() }}
-        run: make -s -k -j3 build/stanch build/unit_tests build/mkreceipt
+        # Annotations stay readable even if the job is cancelled and its log is lost.
+        run: |
+          make -s -k -j3 build/stanch build/unit_tests build/mkreceipt 2>&1 | tee build.log || {
+              grep -E 'error|Undefined|ld:' build.log | head -n 9 | sed 's/^/::error::/'
+              exit 1
+          }
       - if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         timeout-minutes: 6
         run: build/unit_tests
