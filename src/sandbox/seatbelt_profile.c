@@ -21,7 +21,9 @@ static const char system_rules[] =
     "  (literal \"/\") (subpath \"/private/etc\") (subpath \"/private/var/select\")\n"
     "  (subpath \"/private/var/db/timezone\") (literal \"/private/var/db/xcode_select_link\")\n"
     "  (literal \"/dev/random\") (literal \"/dev/urandom\") (literal \"/dev/autofs_nowait\")\n"
-    "  (literal \"/dev/ptmx\") (subpath \"/dev/fd\"))\n"
+    "  (literal \"/dev/ptmx\") (subpath \"/dev/fd\")\n"
+    /* Records that the licence was accepted. Without it, cc refuses to run. */
+    "  (literal \"/Library/Preferences/com.apple.dt.Xcode.plist\"))\n"
     "(allow file-read-metadata\n"
     "  (literal \"/dev\") (literal \"/etc\") (literal \"/var\") (literal \"/tmp\")\n"
     "  (literal \"/private\") (literal \"/private/var\") (literal \"/private/tmp\")\n"
@@ -68,10 +70,10 @@ static const char system_rules[] =
     "(allow ipc-posix-shm-read* (ipc-posix-name \"apple.shm.notification_center\"))\n"
     "(allow ipc-posix-sem)\n";
 
-/* Every program probes this at startup. Refusing it silently keeps it out of
- * the count. */
-static const char quiet_rules[] =
-    "(deny file-ioctl (literal \"/dev/dtracehelper\") (with no-log))\n";
+/* Every program opens this at startup. Refusing it silently keeps it out of the
+ * count. */
+static const char quiet_rules[] = "(deny file-read* file-write* file-ioctl"
+                                  " (literal \"/dev/dtracehelper\") (with no-log))\n";
 
 /* Files that can make other tools run programs later, wherever they are: Git and
  * editors also read them in subdirectories, and a directory can be moved. Each
@@ -98,14 +100,33 @@ static const char *const protected_entries[] = {".git$",
 
 static const char *const home_secrets[] = {".aws", ".gnupg", ".kube", ".ssh"};
 
-/* "/.git/config$" becomes "/[.][Gg][Ii][Tt]/[Cc]...$". */
+static void add_letter(st_buf *b, char c) {
+    const char set[] = {'[', (char)(c - 'a' + 'A'), c, ']', '\0'};
+    st_buf_str(b, set);
+}
+
+/* "/.git/config$" becomes "/[.][Gg][Ii][Tt]/[Cc]...$".
+ *
+ * macOS also treats a few other characters as equal to plain letters: long s
+ * (two bytes), the Kelvin sign for k and the fi and st ligatures (three bytes
+ * each). The rules cannot match those bytes reliably, so any bytes of the right
+ * number are taken as the letter. */
 static void add_pattern(st_buf *b, const char *entry) {
     st_buf_ch(b, '/');
     for (const char *p = entry; *p; p++) {
         bool last = p[1] == '\0';
-        if (*p >= 'a' && *p <= 'z') {
-            const char set[] = {'[', (char)(*p - 'a' + 'A'), *p, ']', '\0'};
-            st_buf_str(b, set);
+        if (strncmp(p, "st", 2) == 0) {
+            st_buf_str(b, "(([Ss]|..)[Tt]|...)");
+            p++;
+        } else if (strncmp(p, "fi", 2) == 0) {
+            st_buf_str(b, "([Ff][Ii]|...)");
+            p++;
+        } else if (*p == 's') {
+            st_buf_str(b, "([Ss]|..)");
+        } else if (*p == 'k') {
+            st_buf_str(b, "([Kk]|...)");
+        } else if (*p >= 'a' && *p <= 'z') {
+            add_letter(b, *p);
         } else if (*p == '.') {
             st_buf_str(b, "[.]");
         } else if (*p == '/' && last) {
@@ -218,10 +239,6 @@ void st_profile_command(const st_profile_spec *s, st_buf *b, st_strv *params) {
         add_pattern(b, protected_entries[i]);
         st_buf_str(b, "\")");
     }
-    /* macOS treats some characters as equal to plain letters when it compares
-     * names: long s, the Kelvin sign and the fi/st ligatures. Without this rule
-     * they could spell a protected name that the patterns above do not match. */
-    st_buf_str(b, "\n  (regex #\"\xc5\xbf|\xe2\x84\xaa|\xef\xac[\x80-\x86]\")");
     add_line(b, "\n  ", msg, ")\n");
     st_buf_str(b, "(deny file-read-data file-read-xattr file-write* file-link process-exec\n"
                   "  (regex #\"/[.][Ee][Nn][Vv]([.][^/]*)?(/|$)\") ");
@@ -229,7 +246,10 @@ void st_profile_command(const st_profile_spec *s, st_buf *b, st_strv *params) {
     for (size_t i = 0; i < s->policy->env_templates.n; i++) {
         /* Names hold only letters, digits, '.', '-' and '_'. */
         const char *name = s->policy->env_templates.v[i];
-        st_buf_str(b, "(allow file-read* (require-all (subpath (param \"WORKSPACE\")) (regex #\"/");
+        /* A general allow does not override a specific deny, so name the same
+         * operations as above. */
+        st_buf_str(b, "(allow file-read-data file-read-xattr (require-all (subpath (param "
+                      "\"WORKSPACE\")) (regex #\"/");
         for (; *name; name++)
             add_line(b, *name == '.' ? "[" : "", (const char[]){*name, '\0'},
                      *name == '.' ? "]" : "");

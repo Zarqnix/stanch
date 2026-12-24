@@ -75,6 +75,17 @@ t "stat .env" 'stat .env'
 t "create Config" 'rm -f zz; mkdir q && echo x >q/Config'
 t "create conﬁg" 'echo x >d/conﬁg'
 t "create via long s" 'echo x >d/teſt'
+# Which forms of a rule match characters outside ASCII? "plain" must stay allowed.
+bytes() {
+    local p="(version 1)(allow default)(deny file-write* (regex #\"$1\"))" n r=""
+    for n in plain sxs 'xſx' 'xKx' 'xﬁx' 'xﬆx' 'xéx'; do
+        if /usr/bin/sandbox-exec -p "$p" /bin/mkdir "b/$n" 2>/dev/null; then r="$r $n:allowed" && rmdir "b/$n"; else r="$r $n:refused"; fi
+    done
+    echo "  $1 ->$r"
+}
+mkdir b
+echo "regex forms:"
+for f in 'ſ' 'ſ|K' 'ſ|K|ﬁ|ﬆ' '[^ -~]' '/x([Ss]|..)x$' '/x...x$' '/x(([Ss]|..)|...)x$'; do bytes "$f"; done
 echo "folding, unsandboxed:"
 for n in 'conﬁg:config' 'ſettings:settings' 'hooKs:hooks' 'ﬆanch:stanch' 'co​nfig:config' 'CONFIG:config'; do
     mkdir f && echo 1 >"f/${n%%:*}"

@@ -47,6 +47,9 @@ jobs:
         run: build/stanch selfcheck
       - if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         timeout-minutes: 6
+        run: prototypes/m2-refusals/refused.sh
+      - if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        timeout-minutes: 6
         run: tests/integration/test_macos.sh
       - if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         timeout-minutes: 6

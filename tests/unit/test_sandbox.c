@@ -156,7 +156,11 @@ static void test_profile(void) {
                                        "/w/.mcp.json",
                                        "/w/stanch_receipt.json",
                                        "/w/.IDEA/workspace.xml",
-                                       "/w/con\xef\xac\x81g",
+                                       "/w/.git/con\xef\xac\x81g",
+                                       "/w/.git/hoo\xe2\x84\xaas/x",
+                                       ("/w/\xef\xac\x86"
+                                        "anch.toml"),
+                                       "/w/\xc5\xbftanch.toml",
                                        ("/w/.v\xc5\xbf"
                                         "code")};
     static const char *const free_[] = {"/w/.git/index",    "/w/.git/objects/ab/cd",

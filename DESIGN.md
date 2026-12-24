@@ -382,7 +382,7 @@ A chain detects edited or removed links in the middle. It cannot reveal that a u
 (deny file-read-data file-write* ... (regex #"/[.][Ee][Nn][Vv]([.][^/]*)?(/|$)"))
 ```
 
-- **Case.** macOS file systems usually ignore case, so protected names match in any case. A few Unicode characters, such as the long s, are treated as plain letters. New names containing them are refused.
+- **Case.** macOS file systems usually ignore case, so protected names match in any case. A few Unicode characters, such as the long s, are treated as plain letters, so protected names spelled with them are refused too.
 - **No keychain, LaunchServices or launchd.** Each could act outside the sandbox. `open`, `osascript` and keychain logins therefore fail.
 - **Other programs' details stay hidden.** The process list with arguments and environment is not readable.
 - **`.env` files** can be seen in a listing, but not read or changed.

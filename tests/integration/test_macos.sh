@@ -72,6 +72,15 @@ printf '[filesystem]\nallow_env_templates = [".env.example"]\n' >"$T/tpl.toml"
 expect 0 "SAMPLE=1" "$STANCH" run --policy "$T/tpl.toml" -- cat .env.example
 expect 1 "not permitted" "$STANCH" run --policy "$T/tpl.toml" -- cat .env.local
 
+# blocked <shell command>: must fail, for programs that do not say why
+blocked() {
+    local code=0
+    sh_in "$1" >"$T/out" 2>&1 || code=$?
+    [ "$code" != 0 ] || die "worked inside the sandbox: $1"
+    grep -q "receipt written" "$T/out" || die "no receipt: $1"
+    PASS=$((PASS + 1))
+}
+
 # --- Outside the workspace ---
 mkdir -p "$HOME/.ssh" "$HOME/.aws" "$HOME/docs"
 echo key >"$HOME/.ssh/id"
@@ -104,7 +113,7 @@ denied "cat '$keys/key.p256'"
 
 # --- Files that make other tools run programs ---
 cfg=$(sha256 .git/config)
-mkdir -p nested && git init -q nested && mkdir -p .claude .vscode
+new_repo nested && mkdir -p .claude .vscode
 denied 'git config core.fsmonitor ./evil'
 denied 'echo x >>.git/config'
 denied 'echo x >.git/hooks/pre-commit'
@@ -128,7 +137,14 @@ denied 'echo {} >stanch_receipt.json'
 # Spellings that macOS treats as the same name.
 denied 'printf x >"stanch.toml"'
 denied "printf x >\$(printf '\\357\\254\\206anch.toml')"
-denied "mkdir \$(printf '.v\\305\\277code2')"
+mv .vscode away
+denied "mkdir \$(printf '.v\\305\\277code')"
+denied "mkdir \$(printf '.v\\305\\277code') && mkdir \$(printf '.v\\305\\277code')/x"
+mv away .vscode
+denied "echo x >\$(printf '.git/hoo\\342\\204\\252s/pre-commit')"
+denied "echo x >\$(printf 'nested/.git/con\\357\\254\\201g')"
+denied "mkdir n2 \$(printf 'n2/.git')"
+allowed 'mkdir café straße && echo x >"café/naïve ſ K" && rm -r café straße'
 allowed 'echo x >.claude/notes.md'
 
 # --- Network ---
@@ -150,10 +166,14 @@ expect 71 "stanch: refused:" "$STANCH" run --net-allow=example.com -- true
 expect 71 "stanch: refused:" "$STANCH" mcp -- true
 
 # --- Acting through other programs ---
-denied "launchctl submit -l stanch.test -- /usr/bin/touch '$T/launched'"
-denied "osascript -e 'tell application \"Finder\" to activate'"
+blocked "launchctl submit -l stanch.test -- /usr/bin/touch '$T/launched'"
+blocked "osascript -e 'tell application \"Finder\" to activate'"
 denied "open -a Calculator"
-denied "security find-generic-password -a nobody"
+# Lists the names of system entries, never their contents.
+chain="security dump-keychain /Library/Keychains/System.keychain"
+$chain 2>/dev/null | grep -q class: || echo "note: the system keychain is empty, so its check proves nothing"
+sh_in "$chain" >"$T/out" 2>&1
+! grep -q class: "$T/out" || die "the keychain could be read"
 denied "ps aux"
 sleep 60 &
 victim=$!
@@ -195,7 +215,7 @@ done
 [ -z "$(ls -A "$TMPDIR")" ] || die "temporary files were left behind: $(ls -A "$TMPDIR")"
 
 # --- Terminal ---
-cat >"$T/pty.py" <<'PY'
+cat >"$T/terminal.py" <<'PY'
 import os, pty, sys
 # Runs a command on a new terminal; prints everything that appears on it.
 def read(fd):
@@ -210,8 +230,8 @@ try: fcntl.ioctl(0, termios.TIOCSTI, b"x")
 except OSError as e: print("typing refused", e); sys.exit(0)
 print("TYPED INTO THE TERMINAL"); sys.exit(9)
 PY
-expect 0 "typing refused" python3 "$T/pty.py" "$STANCH" run -- /usr/bin/python3 sti.py
-expect 0 "is a terminal" python3 "$T/pty.py" "$STANCH" run -- /bin/sh -c '[ -t 0 ] && stty -a >/dev/null && echo is a terminal'
+expect 0 "typing refused" python3 "$T/terminal.py" "$STANCH" run -- /usr/bin/python3 sti.py
+expect 0 "is a terminal" python3 "$T/terminal.py" "$STANCH" run -- /bin/sh -c '[ -t 0 ] && stty -a >/dev/null && echo is a terminal'
 
 # --- Fail closed ---
 expect 71 "refused" /usr/bin/sandbox-exec -p '(version 1)(allow default)' "$STANCH" run -- touch nested-ran
@@ -220,7 +240,7 @@ expect 71 "refused" /usr/bin/sandbox-exec -p '(version 1)(allow default)' "$STAN
 mkdir ws-tmp
 TMPDIR=$W/ws-tmp expect 71 "not blocked" "$STANCH" run -- touch tmp-ran
 [ ! -e tmp-ran ] || die "ran although a check failed"
-expect 71 "refused" "$STANCH" __enter 1 1 "$T" x 1 /usr/bin/touch entered
+expect 71 "not blocked" "$STANCH" __enter 1 1 "$T" x 1 /usr/bin/touch entered
 [ ! -e entered ] || die "the last step ran without a sandbox"
 
 # --- The receipt matches the code ---
