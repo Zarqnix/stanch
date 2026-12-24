@@ -34,6 +34,8 @@ bool st_policy_set_net(st_policy *p, const char *mode, st_err *err);
 bool st_policy_set_net_allow(st_policy *p, const st_strv *hosts, st_err *err);
 /* Call last: sorts the lists and checks that the settings are consistent. */
 bool st_policy_finish(st_policy *p, st_err *err);
+/* True if the command may see this environment variable. */
+bool st_policy_env_allowed(const st_policy *p, const char *name);
 /* SHA-256 of the canonical policy, independent of machine and user name. */
 void st_policy_hash(const st_policy *p, const char *workspace, const char *home, char out[65]);
 void st_policy_canonical(const st_policy *p, const char *workspace, const char *home, st_buf *out);

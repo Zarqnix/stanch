@@ -34,5 +34,6 @@ void test_crypto(void);
 void test_receipt(void);
 void test_policy(void);
 void test_cli(void);
+void test_sandbox(void);
 
 #endif

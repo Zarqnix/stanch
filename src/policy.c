@@ -7,14 +7,17 @@
 
 /* Built-in rules (DESIGN.md section 6.0). They are part of the policy hash, so
  * a Stanch version that changes them produces a different hash. */
-static const char *const workspace_protected[] = {".claude/settings.json",
+static const char *const workspace_protected[] = {".claude",
+                                                  ".claude/settings.json",
                                                   ".claude/settings.local.json",
                                                   ".git",
                                                   ".git/commondir",
                                                   ".git/config",
                                                   ".git/config.worktree",
                                                   ".git/hooks",
-                                                  ".git/info/attributes",
+                                                  ".git/info",
+                                                  ".git/modules",
+                                                  ".git/worktrees",
                                                   ".idea",
                                                   ".mcp.json",
                                                   ".stanch",
@@ -202,7 +205,8 @@ static bool add_path(st_strv *out, const char *s, const char *home, st_err *err)
 static bool add_template(st_strv *out, const char *s, const char *home, st_err *err) {
     (void)home;
     /* Exact names only: ".env" itself can never be unlocked. */
-    if (strncmp(s, ".env.", 5) != 0 || !s[5] || strpbrk(s, "/*?[]\\")) {
+    static const char chars[] = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789._-";
+    if (strncmp(s, ".env.", 5) != 0 || !s[5] || s[strspn(s, chars)]) {
         st_err_set(err, "\"%.100s\" is not an exact .env.<name> file name", s);
         return false;
     }
@@ -315,6 +319,13 @@ bool st_policy_finish(st_policy *p, st_err *err) {
     st_strv_sort_unique(&p->net_allow);
     st_strv_sort_unique(&p->env_pass);
     return true;
+}
+
+bool st_policy_env_allowed(const st_policy *p, const char *name) {
+    for (size_t i = 0; env_default[i]; i++)
+        if (strcmp(env_default[i], name) == 0)
+            return true;
+    return st_strv_has(&p->env_pass, name);
 }
 
 static st_json *builtin(const char *const *names, const char *prefix) {

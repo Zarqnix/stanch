@@ -11,6 +11,7 @@ int main(void) {
     test_receipt();
     test_policy();
     test_cli();
+    test_sandbox();
     printf("unit tests: %d checks, %d failed\n", checks_run, checks_failed);
     return checks_failed ? 1 : 0;
 }

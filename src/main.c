@@ -4,6 +4,7 @@
 
 #include <stdio.h>
 #include <stdlib.h>
+#include <string.h>
 #include <sys/utsname.h>
 
 static int version(void) {
@@ -17,6 +18,13 @@ static int version(void) {
 }
 
 int main(int argc, char **argv) {
+    /* Used by Stanch itself. See sandbox.h and cli.h. */
+    if (argc > 1 && strcmp(argv[1], "__enter") == 0)
+        return st_sandbox_enter(argc - 2, argv + 2);
+    if (argc > 1 && strcmp(argv[1], "__marker") == 0)
+        return st_sandbox_marker(argc - 2, argv + 2);
+    if (argc > 1 && strcmp(argv[1], "__probe") == 0)
+        return st_probe(argc - 2, argv + 2);
     st_cli c;
     st_err err;
     if (!st_cli_parse(argc, argv, &c, &err)) {
@@ -33,10 +41,7 @@ int main(int argc, char **argv) {
         code = st_cmd_verify(&c);
         break;
     case ST_CMD_SELFCHECK:
-        if (!st_sandbox_probe(&err)) {
-            fprintf(stderr, "stanch: refused: %s\n", err.msg);
-            code = ST_EXIT_REFUSED;
-        }
+        code = st_cmd_selfcheck(argv[0]);
         break;
     case ST_CMD_VERSION:
         code = version();

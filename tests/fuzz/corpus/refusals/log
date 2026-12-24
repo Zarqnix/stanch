@@ -1,0 +1,4 @@
+Filtering
+{"eventType": "logEvent", "machTimestamp": 9, "processImagePath": "/kernel", "senderImagePath": "/System/Library/Extensions/Sandbox.kext/Contents/MacOS/Sandbox", "eventMessage": "Sandbox: a(1) deny(1) x\nstanch-ab"}
+{"eventType": "logEvent", "machTimestamp": 9, "processImagePath": "/kernel", "senderImagePath": "/System/Library/Extensions/Sandbox.kext/Contents/MacOS/Sandbox", "eventMessage": "12 duplicate reports for Sandbox: a(1) deny(1) x\nstanch-ab"}
+{"eventType": "logEvent", "machTimestamp": 9, "processImagePath": "/kernel", "senderImagePath": "/System/Library/Extensions/Sandbox.kext/Contents/MacOS/Sandbox", "eventMessage": "Sandbox: a(1) deny(1) /canary-cd.0\nstanch-ab"}

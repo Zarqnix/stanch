@@ -19,6 +19,14 @@
 
 extern char **environ;
 
+static const st_strv *confine_prefix;
+static const char *confine_tmp;
+
+void st_git_confine(const st_strv *prefix, const char *tmp) {
+    confine_prefix = prefix;
+    confine_tmp = tmp;
+}
+
 /* Drops every GIT_* variable, so the caller's environment cannot redirect Git,
  * then switches off features that would let stored data change the answer. */
 static void build_env(st_strv *env, const char *const *extra) {
@@ -43,6 +51,8 @@ static int run_git(const char *repo, const char *const *extra_env, const char *c
         "-c", "core.untrackedCache=false", "-c", "core.splitIndex=false",
         NULL};
     st_strv argv = {0}, env = {0};
+    for (size_t i = 0; confine_prefix && i < confine_prefix->n; i++)
+        st_strv_add(&argv, confine_prefix->v[i]);
     st_strv_add(&argv, "git");
     st_strv_add(&argv, "-C");
     st_strv_add(&argv, repo);
@@ -64,7 +74,7 @@ static int run_git(const char *repo, const char *const *extra_env, const char *c
         for (int fd = 3; fd < 256; fd++)
             close(fd);
         environ = env.v;
-        execvp("git", argv.v);
+        execvp(argv.v[0], argv.v);
         _exit(127);
     }
     st_strv_free(&argv);
@@ -193,6 +203,94 @@ void st_git_state_free(st_git_state *g) {
     *g = (st_git_state){0};
 }
 
+/* ---- Guard ---- */
+
+static void add_file_state(st_buf *b, const char *dir, const char *name) {
+    char *path = st_asprintf("%s/%s", dir, name);
+    struct stat sb;
+    st_buf content = {0};
+    if (lstat(path, &sb) != 0) {
+        st_buf_str(b, "absent;");
+    } else {
+        char *id = st_asprintf("%llu:%llu:%o;", (unsigned long long)sb.st_dev,
+                               (unsigned long long)sb.st_ino, (unsigned)sb.st_mode);
+        st_buf_str(b, id);
+        free(id);
+        if (S_ISREG(sb.st_mode) &&
+            st_read_file(path, ST_RECEIPT_MAX, &content, NULL) == ST_READ_OK) {
+            char hash[65];
+            st_sha256_hex(content.p, content.len, hash);
+            st_buf_str(b, hash);
+        }
+    }
+    st_buf_free(&content);
+    free(path);
+}
+
+static void guard_hash(const st_git_guard *g, char out[65]) {
+    st_buf b = {0};
+    add_file_state(&b, g->top, ".git");
+    static const char *const files[] = {"config", "config.worktree", "commondir", "gitdir",
+                                        "info/attributes"};
+    for (size_t i = 0; i < sizeof files / sizeof *files; i++) {
+        add_file_state(&b, g->git_dir, files[i]);
+        add_file_state(&b, g->common_dir, files[i]);
+    }
+    st_sha256_hex(b.p, b.len, out);
+    st_buf_free(&b);
+}
+
+bool st_git_guard_begin(const char *toplevel, st_git_guard *g, st_err *err) {
+    *g = (st_git_guard){.top = st_strdup(toplevel)};
+    g->git_dir = git_line(toplevel, NULL, ARGS("rev-parse", "--absolute-git-dir"), err);
+    if (g->git_dir)
+        g->common_dir = git_line(
+            toplevel, NULL, ARGS("rev-parse", "--path-format=absolute", "--git-common-dir"), err);
+    if (!g->common_dir) {
+        st_git_guard_free(g);
+        return false;
+    }
+    guard_hash(g, g->hash);
+    return true;
+}
+
+bool st_git_guard_unchanged(const st_git_guard *g) {
+    char now[65];
+    guard_hash(g, now);
+    return strcmp(now, g->hash) == 0;
+}
+
+void st_git_guard_free(st_git_guard *g) {
+    free(g->git_dir);
+    free(g->common_dir);
+    free(g->top);
+    *g = (st_git_guard){0};
+}
+
+void st_git_identity(const char *dir, st_buf *config) {
+    /* The real files for these cannot be read inside, which Git would report. */
+    st_buf_str(config, "[core]\n\texcludesFile = /dev/null\n\tattributesFile = /dev/null\n");
+    static const char *const keys[] = {"name", "email"};
+    st_buf_str(config, "[user]\n");
+    for (size_t i = 0; i < 2; i++) {
+        char *key = st_asprintf("user.%s", keys[i]);
+        st_buf v = {0};
+        if (run_git(dir, NULL, ARGS("config", "--get", key), &v, NULL) == 0) {
+            st_buf_str(config, "\t");
+            st_buf_str(config, keys[i]);
+            st_buf_str(config, " = \"");
+            for (const char *p = v.p; *p && *p != '\n'; p++) {
+                if (*p == '"' || *p == '\\')
+                    st_buf_ch(config, '\\');
+                st_buf_ch(config, *p);
+            }
+            st_buf_str(config, "\"\n");
+        }
+        st_buf_free(&v);
+        free(key);
+    }
+}
+
 /* The command is fixed by docs/receipt-spec.md. The extra options cancel user
  * settings that could otherwise change the output. */
 static bool hash_trees(const char *repo, const char *const *env, const char *from, const char *to,
@@ -286,7 +384,7 @@ bool st_git_hash_worktree(const char *repo, const char *head, char out[65], st_e
     char *top = git_line(repo, NULL, ARGS("rev-parse", "--show-toplevel"), err);
     if (!top)
         return false;
-    const char *base = getenv("TMPDIR");
+    const char *base = confine_tmp ? confine_tmp : getenv("TMPDIR");
     char *tmp = st_asprintf("%s/stanch-XXXXXX", base && base[0] == '/' ? base : "/tmp");
     bool ok = false;
     if (!mkdtemp(tmp)) {

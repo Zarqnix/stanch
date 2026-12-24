@@ -1,11 +1,10 @@
 # SPDX-License-Identifier: Apache-2.0
-# Temporary: measures refusal counting on macOS. Removed before Milestone 2 ends.
+# Temporary: quick macOS check while Milestone 2 is being built.
 name: M2 prototype
 
 on:
   push:
     branches: [m2-macos-seatbelt]
-    paths: [prototypes/**, .github/workflows/m2-prototype.yml]
 
 permissions:
   contents: read
@@ -19,17 +18,24 @@ defaults:
     shell: bash
 
 jobs:
-  refusals:
-    name: refusals (${{ matrix.os }})
+  macos:
+    name: macos (${{ matrix.os }})
     strategy:
       fail-fast: false
       matrix:
         os: [macos-15-intel, macos-15]
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 15
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - run: sw_vers && cc -std=c11 -D_DARWIN_C_SOURCE -Wall -Wextra -Werror -O2 -o burst prototypes/m2-refusals/burst.c
-      - run: prototypes/m2-refusals/syntax.sh
+      - run: sw_vers; prototypes/m2-refusals/syntax.sh
+      - if: always()
+        run: make -k -j3 build/stanch build/unit_tests build/mkreceipt 2>&1 | grep -v '^cc '
+      - if: always()
+        run: build/unit_tests
+      - if: always()
+        run: build/stanch selfcheck
+      - if: always()
+        run: tests/integration/test_macos.sh

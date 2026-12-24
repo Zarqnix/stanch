@@ -63,8 +63,134 @@ static bool check_previous(const char *path, st_err *err) {
     return ok;
 }
 
-/* Milestone 1: everything up to the containment check. Without a sandbox
- * backend the check always fails, so no command is ever started. */
+/* Reads the previous receipt and its hash before the run can replace it. */
+static bool link_previous(const char *path, char hash[65], st_buf *bytes, st_err *err) {
+    if (st_read_file(path, ST_RECEIPT_MAX, bytes, err) != ST_READ_OK)
+        return false;
+    st_sha256_hex(bytes->p, bytes->len, hash);
+    return true;
+}
+
+/* Hashes the changes with Git confined, because the command could have altered
+ * what Git reads. */
+static bool hash_changes(const char *ws, const char *head, const st_git_guard *guard,
+                         const char *key_dir, char out[65], st_err *err) {
+    const char *base = getenv("TMPDIR");
+    char *tmp = st_asprintf("%s/stanch-git-XXXXXX", base && base[0] == '/' ? base : "/tmp");
+    st_strv prefix = {0};
+    bool ok = mkdtemp(tmp) != NULL;
+    if (!ok) {
+        st_err_set(err, "cannot create a temporary directory");
+    } else {
+        ok = st_sandbox_for_git(guard->common_dir, tmp, key_dir, &prefix, err);
+        if (ok) {
+            st_git_confine(&prefix, tmp);
+            ok = st_git_hash_worktree(ws, head, out, err);
+            st_git_confine(NULL, NULL);
+        }
+        rmdir(tmp);
+    }
+    st_strv_free(&prefix);
+    free(tmp);
+    return ok;
+}
+
+typedef struct {
+    const st_cli *cli;
+    const st_policy *policy;
+    const char *ws, *home, *key_dir;
+    const st_git_state *git;
+} run_context;
+
+static void report_refusals(const st_sandbox_result *r) {
+    if (r->refusal_count >= 0)
+        fprintf(stderr, "stanch: %lld operations were refused\n", (long long)r->refusal_count);
+    else if (r->refusal_count_min >= 0)
+        fprintf(stderr, "stanch: at least %lld operations were refused\n",
+                (long long)r->refusal_count_min);
+    else
+        fprintf(stderr, "stanch: refused operations could not be counted, because this account "
+                        "cannot read the system log or the log did not respond\n");
+}
+
+/* Runs the command, then signs what happened. Returns the exit code. */
+static int run_and_sign(const run_context *x) {
+    st_err err = {{0}};
+    st_git_guard guard = {0};
+    st_buf prev = {0}, out = {0}, identity = {0};
+    char prev_hash[65], diff[65], policy_hash[65];
+    bool have_diff = false;
+    int code = ST_EXIT_INTERNAL;
+    char *version = NULL;
+    st_signer *key = st_keystore_open(x->key_dir, &err);
+    if (!key || (x->cli->chain && !link_previous(x->cli->chain, prev_hash, &prev, &err)) ||
+        (x->git->toplevel && !st_git_guard_begin(x->ws, &guard, &err))) {
+        fprintf(stderr, "stanch: %s\nstanch: the command was not run\n", err.msg);
+        goto out;
+    }
+    st_git_identity(x->ws, &identity);
+    st_policy_hash(x->policy, x->ws, x->home, policy_hash);
+
+    const char *mode = st_net_mode_name(x->policy->net);
+    fprintf(stderr, "stanch: workspace %s, network %s\n", x->ws, mode);
+    const st_sandbox_spec spec = {.policy = x->policy,
+                                  .workspace = x->ws,
+                                  .git_dir = guard.common_dir,
+                                  .home = x->home,
+                                  .key_dir = x->key_dir,
+                                  .command = x->cli->command,
+                                  .git_config = identity.p};
+    st_sandbox_result result;
+    if (!st_sandbox_run(&spec, &result, &err)) {
+        fprintf(stderr, "stanch: refused: %s\nstanch: the command was not run\n", err.msg);
+        code = ST_EXIT_REFUSED;
+        goto out;
+    }
+    report_refusals(&result);
+
+    if (x->git->head) {
+        if (!st_git_guard_unchanged(&guard)) {
+            fprintf(stderr, "stanch: warning: Git's settings changed during the run, so the "
+                            "receipt does not cover the code\n");
+        } else if (!hash_changes(x->ws, x->git->head, &guard, x->key_dir, diff, &err)) {
+            goto no_receipt;
+        } else {
+            have_diff = true;
+        }
+    }
+    version = st_sandbox_version();
+    const st_receipt_input in = {.backend = ST_BACKEND,
+                                 .backend_version = version,
+                                 .command = x->cli->command,
+                                 .exit_code = result.exit_code,
+                                 .policy_hash = policy_hash,
+                                 .network_mode = mode,
+                                 .refusal_count = result.refusal_count,
+                                 .refusal_count_min = result.refusal_count_min,
+                                 .git_head_sha = x->git->head,
+                                 .git_diff_sha256 = have_diff ? diff : NULL,
+                                 .previous_receipt_hash = x->cli->chain ? prev_hash : NULL};
+    if ((x->cli->chain && !st_receipt_archive(x->ws, &prev, &err)) ||
+        !st_receipt_sign(&in, key, &out, &err) || !st_receipt_store(x->ws, &out, &err))
+        goto no_receipt;
+    fprintf(stderr, "stanch: receipt written to %s/" ST_RECEIPT_FILE "\n", x->ws);
+    code = result.exit_code;
+    goto out;
+
+no_receipt:
+    fprintf(stderr, "stanch: the command ended with exit code %d, but no receipt was written: %s\n",
+            result.exit_code, err.msg);
+out:
+    free(version);
+    st_buf_free(&prev);
+    st_buf_free(&out);
+    st_buf_free(&identity);
+    st_git_guard_free(&guard);
+    if (key)
+        st_signer_free(key);
+    return code;
+}
+
 int st_cmd_run(const st_cli *c) {
     st_err err = {{0}};
     int code = ST_EXIT_USAGE;
@@ -80,11 +206,26 @@ int st_cmd_run(const st_cli *c) {
     } else if (load_policy(c, home, &policy, &err) &&
                (!c->chain || check_previous(c->chain, &err)) && st_git_inspect(".", &git, &err) &&
                (ws = find_workspace(&git, home, key_dir, &err)) != NULL) {
-        if (!st_sandbox_probe(&err)) {
+        bool ready = st_sandbox_probe(&err);
+        if (ready && (c->cmd == ST_CMD_MCP || policy.net == ST_NET_ALLOWLIST)) {
+            st_err_set(&err, "%s is not available in this version",
+                       c->cmd == ST_CMD_MCP ? "stanch mcp"
+                                            : "limiting the network to chosen hosts");
+            ready = false;
+        }
+        if (ready) {
+            const run_context x = {.cli = c,
+                                   .policy = &policy,
+                                   .ws = ws,
+                                   .home = home,
+                                   .key_dir = key_dir,
+                                   .git = &git};
+            code = run_and_sign(&x);
+        } else {
             fprintf(stderr, "stanch: refused: %s\nstanch: the command was not run\n", err.msg);
             code = ST_EXIT_REFUSED;
-            err.msg[0] = '\0';
         }
+        err.msg[0] = '\0';
     }
     if (err.msg[0])
         fprintf(stderr, "stanch: %s\n", err.msg);

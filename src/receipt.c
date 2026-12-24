@@ -368,7 +368,7 @@ static int open_subdir(int parent, const char *name) {
     return openat(parent, name, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC);
 }
 
-bool st_receipt_store(const char *workspace, const st_buf *bytes, st_err *err) {
+static bool store(const char *workspace, const st_buf *bytes, bool current, st_err *err) {
     int ws = open(workspace, O_RDONLY | O_DIRECTORY | O_CLOEXEC);
     int dot = ws < 0 ? -1 : open_subdir(ws, ".stanch");
     int archive = dot < 0 ? -1 : open_subdir(dot, "receipts");
@@ -380,7 +380,7 @@ bool st_receipt_store(const char *workspace, const st_buf *bytes, st_err *err) {
         st_sha256_hex(bytes->p, bytes->len, hash);
         char *name = st_asprintf("%s.json", hash);
         ok = st_write_atomic(archive, name, bytes->p, bytes->len, 0644, err) &&
-             st_write_atomic(ws, ST_RECEIPT_FILE, bytes->p, bytes->len, 0644, err);
+             (!current || st_write_atomic(ws, ST_RECEIPT_FILE, bytes->p, bytes->len, 0644, err));
         free(name);
     }
     if (archive >= 0)
@@ -390,4 +390,12 @@ bool st_receipt_store(const char *workspace, const st_buf *bytes, st_err *err) {
     if (ws >= 0)
         close(ws);
     return ok;
+}
+
+bool st_receipt_archive(const char *workspace, const st_buf *bytes, st_err *err) {
+    return store(workspace, bytes, false, err);
+}
+
+bool st_receipt_store(const char *workspace, const st_buf *bytes, st_err *err) {
+    return store(workspace, bytes, true, err);
 }

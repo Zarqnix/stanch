@@ -20,6 +20,24 @@ bool st_git_hash_worktree(const char *repo, const char *head, char out[65], st_e
 bool st_git_hash_commits(const char *repo, const char *from, const char *to, char out[65],
                          st_err *err);
 
+/* Runs every later Git command behind `prefix`, with `tmp` for temporary files.
+ * Both must stay valid. NULL switches this off again. */
+void st_git_confine(const st_strv *prefix, const char *tmp);
+
+/* Detects changes to the files that decide what Git executes. */
+typedef struct {
+    char *git_dir;    /* of this work tree */
+    char *common_dir; /* shared by all of a repository's work trees */
+    char *top;
+    char hash[65];
+} st_git_guard;
+bool st_git_guard_begin(const char *toplevel, st_git_guard *g, st_err *err);
+bool st_git_guard_unchanged(const st_git_guard *g);
+void st_git_guard_free(st_git_guard *g);
+/* The user's identity as a Git settings file, for use inside the sandbox where
+ * the real one cannot be read. */
+void st_git_identity(const char *dir, st_buf *config);
+
 /* Resolves a user-supplied revision to a full commit ID. */
 char *st_git_resolve_commit(const char *repo, const char *rev, st_err *err);
 char *st_git_merge_base(const char *repo, const char *a, const char *b, st_err *err);

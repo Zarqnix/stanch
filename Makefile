@@ -23,16 +23,18 @@ ifeq ($(UNAME),Darwin)
 CPPFLAGS += -D_DARWIN_C_SOURCE
 CRYPTO := src/crypto/crypto_apple.c
 LIBS := -framework Security -framework CoreFoundation
+SANDBOX := src/sandbox/macos_seatbelt.c src/sandbox/macos_log.c
 else
 CPPFLAGS += -D_GNU_SOURCE
 CRYPTO := src/crypto/crypto_openssl.c
 LIBS := -lcrypto
+SANDBOX := src/sandbox/sandbox_none.c
 LDFLAGS_ALL := -pie -Wl,-z,relro,-z,now,-z,noexecstack
 endif
 LDFLAGS_ALL += $(LDFLAGS)
 
 LIB_SRC := $(filter-out src/main.c,$(wildcard src/*.c)) src/crypto/ecdsa.c src/crypto/keystore.c \
-           $(CRYPTO) src/sandbox/sandbox_none.c
+           $(CRYPTO) src/sandbox/refusals.c src/sandbox/seatbelt_profile.c $(SANDBOX)
 LIB_OBJ := $(LIB_SRC:%.c=$(BUILD)/%.o)
 UNIT_OBJ := $(patsubst %.c,$(BUILD)/%.o,$(wildcard tests/unit/*.c))
 FUZZERS := $(patsubst tests/fuzz/%.c,%,$(wildcard tests/fuzz/fuzz_*.c))
@@ -76,7 +78,7 @@ asan:
 clang-build:
 	$(MAKE) CC="$(CLANG)" BUILD=build/clang test
 
-build/fuzz/%: tests/fuzz/%.c $(LIB_SRC) $(wildcard include/stanch/*.h src/crypto/*.h)
+build/fuzz/%: tests/fuzz/%.c $(LIB_SRC) $(wildcard include/stanch/*.h src/*/*.h src/*.h)
 	@mkdir -p $(@D)
 	$(CLANG) $(CPPFLAGS) -std=c11 $(WARN) -O1 -g -fsanitize=fuzzer,address,undefined \
 	  -fno-sanitize-recover=all $< $(LIB_SRC) $(LIBS) -o $@

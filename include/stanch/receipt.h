@@ -51,6 +51,8 @@ typedef struct {
 bool st_receipt_verify(const char *bytes, size_t n, st_receipt *out, st_err *err);
 void st_receipt_free(st_receipt *r);
 
+/* Keeps a copy of an earlier receipt, so that chains can be followed. */
+bool st_receipt_archive(const char *workspace, const st_buf *bytes, st_err *err);
 /* Writes the receipt and its archive copy into the workspace. */
 bool st_receipt_store(const char *workspace, const st_buf *bytes, st_err *err);
 
