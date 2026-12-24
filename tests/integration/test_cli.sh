@@ -6,12 +6,16 @@ expect 0 "stanch " "$STANCH" --version
 expect 0 "usage:" "$STANCH" --help
 expect 64 "no subcommand" "$STANCH"
 expect 64 "unknown option" "$STANCH" run --bogus -- true
-expect 71 "refused" "$STANCH" selfcheck
 
-# Without a sandbox backend nothing may ever run.
+# Where there is no sandbox, or not for this option, nothing may ever run.
+refused=("run --net-allow=a.example" "mcp")
+if [ "$(uname -s)" != Darwin ]; then
+    expect 71 "refused" "$STANCH" selfcheck
+    refused+=("run" "run --net=none" "run --net=allow")
+fi
 new_repo "$T/w"
 cd "$T/w"
-for cmd in "run" "run --net=none" "run --net=allow" "run --net-allow=a.example" "mcp"; do
+for cmd in "${refused[@]}"; do
     # shellcheck disable=SC2086
     expect 71 "stanch: refused:" "$STANCH" $cmd -- touch "$T/ran"
     [ ! -e "$T/ran" ] || die "the command was run"

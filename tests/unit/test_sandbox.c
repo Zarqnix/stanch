@@ -111,10 +111,12 @@ static void test_profile(void) {
     st_policy policy;
     st_policy_init(&policy, true);
     st_strv_add(&policy.env_templates, ".env.example");
-    st_strv read = {0}, params = {0};
+    st_strv read = {0}, streams = {0}, params = {0};
+    st_strv_add(&streams, "/elsewhere/log");
     st_strv_add(&read, "/data/\") (allow default) (\"");
     const st_profile_spec s = {.policy = &policy,
                                .read = &read,
+                               .streams = &streams,
                                .tag = "stanch-ab",
                                .workspace = "/w/my \"project\")",
                                .home = "/home/u",
@@ -134,6 +136,16 @@ static void test_profile(void) {
     CHECK(st_strv_has(&params, "H3=/home/u/.ssh"));
     CHECK(strncmp(rules.p, "(version 1)\n(deny default (with message \"stanch-ab\"))\n", 54) == 0);
     CHECK(strstr(rules.p, "(remote ip)") == NULL);
+    /* A redirected file's size may be seen. Nothing else about it is allowed. */
+    const char *log = NULL;
+    for (size_t i = 0; i < params.n; i++)
+        if (strstr(params.v[i], "=/elsewhere/log"))
+            log = params.v[i];
+    CHECK(log != NULL);
+    char *use = st_asprintf("(allow file-read-metadata (literal (param \"%.*s\")))",
+                            log ? (int)strcspn(log, "=") : 0, log ? log : "");
+    CHECK(strstr(rules.p, use) != NULL);
+    free(use);
     int depth = 0;
     for (const char *p = rules.p; *p; p++)
         depth += *p == '(' ? 1 : *p == ')' ? -1 : 0;
@@ -199,6 +211,7 @@ static void test_profile(void) {
     st_strv_free(&params);
     st_buf_free(&rules);
     st_strv_free(&read);
+    st_strv_free(&streams);
     st_policy_free(&policy);
 }
 

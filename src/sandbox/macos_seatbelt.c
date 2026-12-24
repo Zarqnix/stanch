@@ -11,6 +11,7 @@
 #include <fcntl.h>
 #include <ftw.h>
 #include <libproc.h>
+#include <limits.h>
 #include <mach-o/dyld.h>
 #include <mach/mach_time.h>
 #include <signal.h>
@@ -392,7 +393,7 @@ static bool step(st_supervisor *sup, watch *w, int timeout_ms) {
 bool st_sandbox_run(const st_sandbox_spec *spec, st_sandbox_result *out, st_err *err) {
     *out = (st_sandbox_result){.refusal_count = -1, .refusal_count_min = -1};
     private_dirs d = {0};
-    st_strv read = {0}, write_ = {0}, params = {0}, argv = {0}, env = {0};
+    st_strv read = {0}, write_ = {0}, streams = {0}, params = {0}, argv = {0}, env = {0};
     st_buf rules = {0};
     watch w = {.status_fd = -1};
     int st[2] = {-1, -1}, go[2] = {-1, -1};
@@ -410,6 +411,12 @@ bool st_sandbox_run(const st_sandbox_spec *spec, st_sandbox_result *out, st_err 
         goto out;
     resolve_all(&spec->policy->read, &read);
     resolve_all(&spec->policy->write, &write_);
+    for (int fd = 0; fd < 3; fd++) {
+        char path[PATH_MAX];
+        struct stat sb;
+        if (fstat(fd, &sb) == 0 && S_ISREG(sb.st_mode) && fcntl(fd, F_GETPATH, path) == 0)
+            st_strv_add(&streams, path);
+    }
     const char *tty = NULL;
     for (int fd = 0; fd < 3 && !tty; fd++)
         tty = isatty(fd) ? ttyname(fd) : NULL;
@@ -423,7 +430,8 @@ bool st_sandbox_run(const st_sandbox_spec *spec, st_sandbox_result *out, st_err 
                                .key_dir = key_dir,
                                .private_tmp = d.tmp,
                                .self = self,
-                               .tty = tty};
+                               .tty = tty,
+                               .streams = &streams};
     st_profile_command(&p, &rules, &params);
     build_env(spec, d.tmp, &env);
     if (pipe(st) != 0 || pipe(go) != 0) {
@@ -523,6 +531,7 @@ out:
     st_strv_free(&params);
     st_strv_free(&read);
     st_strv_free(&write_);
+    st_strv_free(&streams);
     dirs_free(&d);
     free(key_dir);
     free(self);

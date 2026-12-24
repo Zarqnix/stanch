@@ -28,7 +28,7 @@ expect 0 "covered (2 receipts)" "$STANCH" verify $R --repo . --base "$BASE" --ch
 cp $R "$T/copy.json"
 expect 0 "covered (2 receipts)" "$STANCH" verify "$T/copy.json" --repo . --base "$BASE"
 # --chain accepts a valid receipt, so the run gets as far as the containment check.
-expect 71 "refused" "$STANCH" run --chain $R -- true
+expect 71 "refused" "$STANCH" run --net-allow=a.example --chain $R -- true
 
 # A commit made between runs, without a receipt, is found.
 git clone -q "$W" "$T/gap"

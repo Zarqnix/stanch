@@ -19,6 +19,8 @@ W=$T/w
 new_repo "$W"
 cd "$W"
 run() { "$STANCH" run -- "$@"; }
+exec </dev/null # so that nothing can wait for an answer
+
 sh_in() { run /bin/sh -c "$1"; }
 field() { python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))[sys.argv[2]])' "$W/stanch_receipt.json" "$1"; }
 # allowed <shell command>: must work inside the sandbox
@@ -48,6 +50,14 @@ expect 126 "cannot run" run ./a.txt
 expect 143 "receipt written" sh_in 'kill -TERM $$'
 [ "$(field refusal_count)" = None ] || die "macOS receipts must not claim an exact count"
 
+# Input and output redirected to files outside the workspace.
+echo from-outside >"$T/input"
+run /bin/cat <"$T/input" >"$T/output" 2>"$T/out" || die "cat failed with redirected files"
+[ "$(cat "$T/output")" = from-outside ] || die "redirected output was lost"
+run /usr/bin/python3 -c 'print("printed")' >"$T/output" 2>"$T/out"
+[ "$(cat "$T/output")" = printed ] || die "redirected output from Python was lost"
+PASS=$((PASS + 2))
+
 # --- Environment ---
 SECRET_TOKEN=abc123 expect 0 "receipt written" sh_in '[ -z "${SECRET_TOKEN:-}" ] && [ -n "$HOME" ]'
 printf '[environment]\npass = ["SECRET_TOKEN"]\n' >"$T/env.toml"
@@ -66,7 +76,7 @@ denied 'cp .env copy'
 denied 'cp -c .env copy'
 denied 'mv .env copy && cat copy'
 denied 'echo x >>.env'
-denied 'rm .env'
+denied 'rm -f .env'
 [ "$(cat .env)" = SECRET=1 ] || die ".env was changed"
 printf '[filesystem]\nallow_env_templates = [".env.example"]\n' >"$T/tpl.toml"
 expect 0 "SAMPLE=1" "$STANCH" run --policy "$T/tpl.toml" -- cat .env.example

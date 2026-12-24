@@ -18,8 +18,9 @@ typedef struct {
     const char *home;
     const char *key_dir;
     const char *private_tmp;
-    const char *self; /* the stanch executable */
-    const char *tty;  /* NULL when there is no terminal */
+    const char *self;       /* the stanch executable */
+    const char *tty;        /* NULL when there is no terminal */
+    const st_strv *streams; /* files that are the command's input or output */
 } st_profile_spec;
 
 /* `params` receives "-D", "NAME=value" pairs for sandbox-exec. Paths only ever

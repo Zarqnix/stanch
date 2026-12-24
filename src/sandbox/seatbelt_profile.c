@@ -31,6 +31,7 @@ static const char system_rules[] =
     "  (literal \"/dev\") (literal \"/etc\") (literal \"/var\") (literal \"/tmp\")\n"
     "  (literal \"/private\") (literal \"/private/var\") (literal \"/private/tmp\")\n"
     "  (literal \"/Library\") (literal \"/System\") (literal \"/System/Volumes\")\n"
+    "  (literal \"/System/Volumes/Data\")\n"
     "  (literal \"/private/var/db\"))\n"
     "(allow file-read* file-write* (literal \"/dev/null\") (literal \"/dev/zero\")\n"
     "  (literal \"/dev/tty\") (literal \"/dev/stdin\") (literal \"/dev/stdout\")\n"
@@ -225,6 +226,10 @@ void st_profile_command(const st_profile_spec *s, st_buf *b, st_strv *params) {
     for (size_t i = 0; s->write && i < s->write->n; i++)
         add_ancestors(&up, s->write->v[i]);
     st_strv_add(&up, s->home);
+    /* The user redirected these to the command, so it can use them already. Since
+     * macOS 27, asking for their size and type also needs permission. */
+    for (size_t i = 0; s->streams && i < s->streams->n; i++)
+        st_strv_add(&up, s->streams->v[i]);
     st_strv_sort_unique(&up);
     for (size_t i = 0; i < up.n; i++) {
         char *name = st_asprintf("A%zu", i);
