@@ -32,4 +32,4 @@ jobs:
         with:
           persist-credentials: false
       - run: sw_vers && cc -std=c11 -D_DARWIN_C_SOURCE -Wall -Wextra -Werror -O2 -o burst prototypes/m2-refusals/burst.c
-      - run: python3 prototypes/m2-refusals/diagnose.py ./burst out
+      - run: python3 prototypes/m2-refusals/diagnose.py ./burst out 5
