@@ -2,14 +2,15 @@
 
 | | |
 |---|---|
-| Status | **Approved on 2026-12-24**, on condition that R2 was fixed. It has been |
+| Status | **Approved on 2026-12-24.** R2 to R6 were approved the same day. See section 8 |
 | Date | 2026-12-24 |
-| Commit | `e6deb01`, plus the fixes in sections 4 and 5 |
+| Repository | [Zarqnix/stanch](https://github.com/Zarqnix/stanch), public |
+| Commits | `e6deb01` to `862d64f` (five commits on `main`) |
 | Size | About 3,500 lines of C in `src/`, 1,550 lines of tests |
 | Tested on | Ubuntu 22.04 and 24.04 (x86_64, arm64); macOS 15 (Apple silicon, Intel) |
 | Design | [DESIGN.md](../DESIGN.md), approved with D1–D12 |
 
-**Summary:** receipts can be signed, verified, chained and matched to code, and hosted CI is green on Linux and macOS. There is no sandbox yet, so `stanch run` and `stanch mcp` always refuse with exit code 71. This document describes commit `e6deb01`, except where a later change is noted.
+**Summary:** receipts can be signed, verified, chained and matched to code, and hosted CI has passed in full on Linux and macOS. There is no sandbox yet, so `stanch run` and `stanch mcp` always refuse with exit code 71. Milestone 2 has not been started.
 
 ---
 
@@ -24,7 +25,7 @@
 | Hash chaining | Done | `src/chain.c` |
 | Git diff hashing | Done | `src/gitstate.c` |
 | `make ci` | Passes in about 1 minute | `tools/ci.sh` |
-| Pull request CI | Done, and green | `.github/workflows/` |
+| Pull request CI | Done. Passed in full on `f1ad176`; see section 4 for the latest commit | `.github/workflows/` |
 | Policy file and `policy_hash` | Done, but rules are not enforced yet | `src/policy.c`, `src/toml.c` |
 | Receipt specification for other verifiers | Done | [receipt-spec.md](receipt-spec.md) |
 
@@ -41,7 +42,7 @@
 
 ## 2. How the main parts work
 
-**Verifying a receipt** (`src/receipt.c:258`). Checks run in this order: size and syntax, schema, canonical form, public key, `key_id`, signature. The file must be exactly the canonical bytes, so even an added space makes it `INVALID`.
+**Verifying a receipt** (`src/receipt.c:258`). Checks run in this order: size and syntax, schema and sandbox name, canonical form, public key, `key_id`, signature. The file must be exactly the canonical bytes, so even an added space makes it `INVALID`.
 
 **Signatures** (`src/crypto/ecdsa.c:70`). Every ECDSA signature has a second, mirrored form that is also mathematically valid. Stanch accepts only one of the two, so a receipt has exactly one valid signature encoding.
 
@@ -59,12 +60,12 @@
 
 | Area | Result |
 |---|---|
-| Unit tests | About 2,040 checks, 0 failed |
-| Integration tests | 85 checks, 0 failed |
+| Unit tests | About 2,060 checks, 0 failed |
+| Integration tests | 93 checks, 0 failed |
 | Tampering | Every other value of every byte in a test receipt was rejected, as were single-byte insertions and deletions |
 | Second implementation | Stanch and an independent Python verifier accept each other's receipts and reject the same invalid ones |
 | ASan and UBSan | Clean on the full suite |
-| Fuzzing | Three fuzzers, 20 seconds each, no crashes. This is only a quick check |
+| Fuzzing | Three fuzzers, 3 minutes each in hosted CI, no crashes. The longer nightly run has not happened yet |
 | Coverage | 96% of lines in security-critical code; 93% overall |
 | OpenSSL 3.0.2 | Unit and Python cross-check tests pass with Ubuntu 22.04's library |
 
@@ -76,7 +77,9 @@
 
 ## 4. Hosted CI results
 
-The first complete pass is [run 51615826452](https://github.com/Zarqnix/stanch/actions/runs/51615826452), for commit `f1ad176`. It passed on its fifth attempt. Attempts 1–4 failed only because GitHub had no macOS machine free for some jobs. No check was loosened, and no job that had run and failed was retried.
+**First complete pass:** [run 51615826452](https://github.com/Zarqnix/stanch/actions/runs/51615826452), for commit `f1ad176`. It passed on its fifth attempt. Attempts 1–4 failed only because GitHub had no macOS machine free for some jobs. No check was loosened. The only failed job that was rerun is `ci-ok`, which fails whenever another job is missing.
+
+**Latest commit, `862d64f`:** [run 51628293634](https://github.com/Zarqnix/stanch/actions/runs/51628293634) had not finished when this was written. Two jobs were waiting for a macOS machine: `sanitizers (macos-15)` and `receipts-cross-verify (macos-15)`. Every other job except the final `ci-ok` had passed. This commit changes only documents and the workflow, not Stanch's code.
 
 | Check | Platforms | Result |
 |---|---|---|
@@ -94,6 +97,13 @@ The first complete pass is [run 51615826452](https://github.com/Zarqnix/stanch/a
 | Two test repositories made in the same second had the same commit ID | Their commit messages now differ |
 | A test helper was unused on macOS | It is compiled only on Linux |
 | The pinned Python `cryptography` package had no Intel Mac build | Pinned to 48.0.1, the last version that has one |
+
+**Code scanning alerts.** The CodeQL job passes when the scan completes, even if it reports something. It reported two alerts, both rated high. I reviewed them and neither is exploitable:
+
+| Alert | Why it is safe | Action |
+|---|---|---|
+| `src/gitstate.c:381`: a character is read before the length check | The text always ends in a NUL byte, so the read stays inside it. The write is within bounds | Conditions swapped (R4) |
+| `src/util.c:43`: an allocation size comes from input | Inputs are capped first: 1 MiB for receipts, 256 KiB for policies, 256 MiB for Git output | Dismissed with this explanation (R4) |
 
 **Still not tested:** Git LFS itself, and Ubuntu 22.04's original 5.15 kernel, because GitHub's runners use a newer one.
 
@@ -138,12 +148,25 @@ make ci
 
 ## 8. Decisions
 
-All three were approved on 2026-12-24.
+**Done**
 
-| ID | Question | Recommendation |
+| ID | Decision | Result |
 |---|---|---|
-| **R1** | Approve Milestone 1? | **Yes**, with R2 included |
-| **R2** | Make `verify` reject `backend: "none"`? | **Yes.** It is a small change that matters for the merge gate |
-| **R3** | Create the public repository `Zarqnix/stanch` and push `main`? | **Yes, before Milestone 2.** It is the only way to test macOS without a Mac. The code becomes public as soon as it is pushed |
+| **R1** | Approve Milestone 1 | Approved |
+| **R2** | Reject receipts that name no known sandbox | Fixed in `e5766d5`, with no override |
+| **R3** | Publish the repository and run hosted CI | Published. First complete pass on `f1ad176` |
 
-If all three are approved, the order is: fix R2, run `make ci`, create the repository and push, fix whatever the first CI run finds, and report the results. **Milestone 2 starts only after a separate approval.**
+GitHub's private vulnerability reporting was also turned on, because `SECURITY.md` tells people to use it.
+
+**Approved after this report was first written**
+
+| ID | Decision |
+|---|---|
+| **R4** | Resolve the two code scanning alerts as described in section 4 |
+| **R5** | Protect `main`: require `ci-ok`, and block force-pushes and deletion |
+| **R6** | Start Milestone 2 (macOS sandbox) on a feature branch once R4 and R5 are complete, beginning with refusal counting |
+
+### What to know before Milestone 2
+
+- **Most of the work can only be tested on GitHub's Macs.** In these first runs, jobs often waited 15 minutes and were then dropped. A Mac of your own would make this much faster.
+- **The main risk is counting refusals.** It depends on Apple's system log, which may drop or merge events, or need administrator rights. I would test this first, before building the rest.

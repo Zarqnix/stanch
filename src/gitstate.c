@@ -378,7 +378,7 @@ bool st_git_check_excluded(const char *repo, const char *from, const char *to, b
         if (!deleted && !(plain_file && is_receipt_path(path))) {
             char shown[121];
             size_t n = 0;
-            for (; path[n] && n < sizeof shown - 1; n++)
+            for (; n < sizeof shown - 1 && path[n]; n++)
                 shown[n] = path[n] >= 0x20 && path[n] < 0x7f ? path[n] : '?';
             shown[n] = '\0';
             st_err_set(err, "%s is not a receipt, and this path is not covered by the hash", shown);
