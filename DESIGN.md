@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| Status | **Milestone 0 approved on 2026-12-24**, including D1–D12. Milestone 1 approved the same day: see [docs/milestone-1-review.md](docs/milestone-1-review.md). |
+| Status | **Milestone 0 approved on 2026-12-24**, including D1–D12. Milestone 1 approved the same day: see [docs/milestone-1-review.md](docs/milestone-1-review.md). Milestone 2 is in review: see [docs/milestone-2-review.md](docs/milestone-2-review.md) |
 | Date | 2026-12-24 |
 | Owner | Zarqnix Private Limited |
 
