@@ -107,7 +107,10 @@ static void landlock(char **ro, int nro, char **rw, int nrw) {
             DIE("rule for %s", p);
         close(b.parent_fd);
     }
-    if (prctl(PR_SET_NO_NEW_PRIVS, 1, 0, 0, 0) != 0 || syscall(__NR_landlock_restrict_self, rs, 0) != 0)
+    /* From ABI 7 the kernel can log refusals and their total. By default it stops
+     * at the next exec; this flag (LOG_NEW_EXEC_ON) makes it carry on. */
+    const unsigned log = abi >= 7 ? 1u << 1 : 0;
+    if (prctl(PR_SET_NO_NEW_PRIVS, 1, 0, 0, 0) != 0 || syscall(__NR_landlock_restrict_self, rs, log) != 0)
         DIE("landlock_restrict_self");
     close(rs);
 }
