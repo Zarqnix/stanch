@@ -50,6 +50,8 @@ new_repo() { # new_repo <path> [git init options]
     git init -q "$@" "$path"
     echo one >"$path/a.txt"
     echo two >"$path/b.txt"
-    commit "$path" base
+    # Without the path, two repositories made in the same second would have the
+    # same commit ID.
+    commit "$path" "base of $path"
 }
 done_testing() { echo "ok   $(basename "$0" .sh): $PASS checks"; }

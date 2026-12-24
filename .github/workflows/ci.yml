@@ -45,7 +45,7 @@ jobs:
         with:
           persist-credentials: false
       - run: sudo apt-get update -q && sudo apt-get install -qy build-essential clang libssl-dev python3-cryptography
-      - run: openssl version && ldd --version | head -1 && uname -r
+      - run: openssl version && ldd --version | sed -n 1p && uname -r
       - run: make -j4 CC=${{ matrix.cc }} test
       - run: build/stanch --version
 

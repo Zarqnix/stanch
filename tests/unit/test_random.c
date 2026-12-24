@@ -9,14 +9,16 @@
 #include <sys/random.h>
 #endif
 
+#ifdef __linux__
 static int calls;
 
-static inline ssize_t failing_getrandom(void *buf, size_t n, unsigned flags) {
+static ssize_t failing_getrandom(void *buf, size_t n, unsigned flags) {
     (void)buf, (void)n, (void)flags;
     calls++;
     errno = calls == 1 ? EINTR : ENOSYS;
     return -1;
 }
+#endif
 
 void random_fallback(unsigned char *out, size_t n);
 
