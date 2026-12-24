@@ -34,7 +34,8 @@ for r in range(rounds + 1):  # round 0 only warms the page cache
         command = [a.replace("TMP", tmp) for a in COMMANDS[kind]]
         os.sync()
         t = time.monotonic()
-        p = subprocess.run([counter, "-m", mode, *(["-n"] if kind == "npm-net" else []), *args, "-o", out, "--", *command], cwd=ws,
+        name, _, spin = mode.partition("-spin")
+        p = subprocess.run([counter, "-m", name, *(["-s", spin] if spin else []), *(["-n"] if kind == "npm-net" else []), *args, "-o", out, "--", *command], cwd=ws,
                            env={**os.environ, "TMPDIR": tmp, "HOME": tmp}, stdin=subprocess.DEVNULL,
                            stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
         t = time.monotonic() - t

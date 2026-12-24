@@ -10,7 +10,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: m3-prototype
+  group: m3-prototype-${{ github.sha }}
   cancel-in-progress: true
 
 defaults:
@@ -24,7 +24,7 @@ jobs:
       fail-fast: false
       matrix:
         os: [ubuntu-24.04, ubuntu-24.04-arm]
-        what: [exact, npm, npm-net, make-stanch, make-git, configure]
+        what: [exact, npm, make-stanch, make-git, configure]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 40
     env:
@@ -48,6 +48,7 @@ jobs:
               echo "f0b0bf89264b9bd2e1c640363e7529643989da76281600473c50745cd34a607f  g.tar.xz" | sha256sum -c
               tar xf g.tar.xz -C "$RUNNER_TEMP" && mv "$RUNNER_TEMP/git-2.56.1" "$RUNNER_TEMP/git"
           }
+          export MODES="confine count count-spin20 count-spin100"
           case $WHAT in
           exact)
               cd "$RUNNER_TEMP"
@@ -58,12 +59,11 @@ jobs:
               (cd "$P/webapp" && npm ci --ignore-scripts --no-audit --no-fund --loglevel=error && rm -rf node_modules)
               python3 "$P/bench.py" "$C" 7 npm "$P/webapp" "$W"
               ;;
-          npm-net) MODES="bare confine count" python3 "$P/bench.py" "$C" 7 npm-net "$P/webapp" "$W" ;;
           make-stanch) TARGET=build/stanch python3 "$P/bench.py" "$C" 9 make "$RUNNER_TEMP/stanch" "$W" ;;
           make-git)
               git_source
               TARGET="NO_CURL=1 NO_EXPAT=1 NO_GETTEXT=1 NO_TCLTK=1 NO_PERL=1 NO_PYTHON=1 NO_OPENSSL=1 NO_RUST=1 git" \
-                  MODES="bare confine count" python3 "$P/bench.py" "$C" 4 make "$RUNNER_TEMP/git" "$W"
+                  MODES="confine count count-spin20" python3 "$P/bench.py" "$C" 3 make "$RUNNER_TEMP/git" "$W"
               ;;
           configure) git_source; python3 "$P/bench.py" "$C" 5 configure "$RUNNER_TEMP/git" "$W" ;;
           esac

@@ -57,8 +57,7 @@ static const int core[] = {
     __NR_openat, __NR_openat2, __NR_open_by_handle_at, __NR_unlinkat, __NR_renameat2, __NR_mkdirat,
     __NR_linkat, __NR_symlinkat, __NR_mknodat, __NR_truncate, __NR_ftruncate, __NR_fchmodat,
     __NR_fchownat, __NR_utimensat, __NR_setxattr, __NR_lsetxattr, __NR_removexattr,
-    __NR_lremovexattr, __NR_execve, __NR_execveat, __NR_chdir, __NR_connect, __NR_bind,
-    __NR_kill, __NR_tkill, __NR_tgkill, __NR_setpriority, __NR_chroot};
+    __NR_lremovexattr, __NR_execve, __NR_execveat, __NR_connect, __NR_bind};
 
 /* Asking about files. Very frequent. */
 static const int stats[] = {
