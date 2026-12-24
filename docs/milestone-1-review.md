@@ -4,12 +4,12 @@
 |---|---|
 | Status | **Approved on 2026-12-24**, on condition that R2 was fixed. It has been |
 | Date | 2026-12-24 |
-| Commit | `e6deb01` (local only, nothing pushed) |
+| Commit | `e6deb01`, plus the fixes in sections 4 and 5 |
 | Size | About 3,500 lines of C in `src/`, 1,550 lines of tests |
-| Tested on | Ubuntu 24.04, x86_64 only |
+| Tested on | Ubuntu 22.04 and 24.04 (x86_64, arm64); macOS 15 (Apple silicon, Intel) |
 | Design | [DESIGN.md](../DESIGN.md), approved with D1–D12 |
 
-**Summary:** receipts can be signed, verified, chained and matched to code, and `make ci` passes on Linux x86_64. There is no sandbox yet, so `stanch run` and `stanch mcp` always refuse with exit code 71. This document describes commit `e6deb01`, except where a later change is noted.
+**Summary:** receipts can be signed, verified, chained and matched to code, and hosted CI is green on Linux and macOS. There is no sandbox yet, so `stanch run` and `stanch mcp` always refuse with exit code 71. This document describes commit `e6deb01`, except where a later change is noted.
 
 ---
 
@@ -20,11 +20,11 @@
 | Build system | Done | `Makefile` |
 | CLI parser | Done | `src/cli.c` |
 | RFC 8785 canonicalizer | Done, for the integer-only JSON that receipts use | `src/jcs.c`, `src/json.c` |
-| ECDSA P-256 sign and verify | Done on Linux. **The macOS code has never been compiled** | `src/crypto/` |
+| ECDSA P-256 sign and verify | Done on Linux and macOS | `src/crypto/` |
 | Hash chaining | Done | `src/chain.c` |
 | Git diff hashing | Done | `src/gitstate.c` |
 | `make ci` | Passes in about 1 minute | `tools/ci.sh` |
-| Pull request CI | Written and linted. **Never run** | `.github/workflows/` |
+| Pull request CI | Done, and green | `.github/workflows/` |
 | Policy file and `policy_hash` | Done, but rules are not enforced yet | `src/policy.c`, `src/toml.c` |
 | Receipt specification for other verifiers | Done | [receipt-spec.md](receipt-spec.md) |
 
@@ -74,16 +74,28 @@
 
 ---
 
-## 4. Not tested yet
+## 4. Hosted CI results
 
-| Item | When |
+The first complete pass is [run 51615826452](https://github.com/Zarqnix/stanch/actions/runs/51615826452), for commit `f1ad176`. It passed on its fifth attempt. Attempts 1–4 failed only because GitHub had no macOS machine free for some jobs. No check was loosened, and no job that had run and failed was retried.
+
+| Check | Platforms | Result |
+|---|---|---|
+| Build and full test suite | Ubuntu 22.04 and 24.04, x86_64 and arm64, GCC and Clang | Pass (8 jobs) |
+| Build and full test suite | macOS 15, Apple silicon and Intel | Pass |
+| ASan and UBSan | Ubuntu 24.04, macOS 15 | Pass |
+| Cross-platform receipts | Four platforms sign; Linux and macOS, x86_64 and arm64, verify | All valid receipts accepted, all altered ones rejected |
+| Lint, static analysis, CodeQL, fuzzing, coverage | Ubuntu 24.04 | Pass |
+
+**What hosted CI found**
+
+| Problem | Fix |
 |---|---|
-| macOS, both processor types | First GitHub CI run |
-| Linux arm64 | First GitHub CI run |
-| A complete Ubuntu 22.04 system | First GitHub CI run. Only its OpenSSL library was tested here |
-| Receipts exchanged between Linux and macOS | First GitHub CI run |
-| The GitHub workflows themselves | First GitHub CI run. Expect some fixes |
-| Git LFS | Not scheduled. Only the filter mechanism it relies on was tested |
+| `crypto_apple.c` did not compile: `memset_s` is not declared by default | One shared `st_wipe` function on all platforms |
+| Two test repositories made in the same second had the same commit ID | Their commit messages now differ |
+| A test helper was unused on macOS | It is compiled only on Linux |
+| The pinned Python `cryptography` package had no Intel Mac build | Pinned to 48.0.1, the last version that has one |
+
+**Still not tested:** Git LFS itself, and Ubuntu 22.04's original 5.15 kernel, because GitHub's runners use a newer one.
 
 ---
 

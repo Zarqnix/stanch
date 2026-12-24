@@ -49,12 +49,16 @@ jobs:
       - run: make -j4 CC=${{ matrix.cc }} test
       - run: build/stanch --version
 
+  # Also signs this platform's receipts. A separate job would need another macOS
+  # machine, and those are scarce.
   build-macos:
     name: build-macos (${{ matrix.os }})
     strategy:
       fail-fast: false
       matrix:
-        os: [macos-15, macos-15-intel]
+        include:
+          - {os: macos-15, name: macos-arm64}
+          - {os: macos-15-intel, name: macos-x86_64}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 20
     steps:
@@ -64,6 +68,12 @@ jobs:
       - run: tools/python-env.sh
       - run: make -j3 test
       - run: build/stanch --version
+      - run: tests/interop/produce.sh "receipts/${{ matrix.name }}"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: receipts-${{ matrix.name }}
+          path: receipts
+          if-no-files-found: error
 
   sanitizers:
     name: sanitizers (${{ matrix.os }})
@@ -153,16 +163,13 @@ jobs:
         include:
           - {os: ubuntu-22.04, name: linux-x86_64}
           - {os: ubuntu-24.04-arm, name: linux-arm64}
-          - {os: macos-15, name: macos-arm64}
-          - {os: macos-15-intel, name: macos-x86_64}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - if: runner.os == 'Linux'
-        run: sudo apt-get update -q && sudo apt-get install -qy build-essential libssl-dev
+      - run: sudo apt-get update -q && sudo apt-get install -qy build-essential libssl-dev
       - run: make -j4 build/stanch build/mkreceipt
       - run: tests/interop/produce.sh "receipts/${{ matrix.name }}"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -173,7 +180,7 @@ jobs:
 
   receipts-cross-verify:
     name: receipts-cross-verify (${{ matrix.os }})
-    needs: receipts-produce
+    needs: [receipts-produce, build-macos]
     strategy:
       fail-fast: false
       matrix:

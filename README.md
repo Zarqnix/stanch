@@ -8,15 +8,13 @@ Stanch will run AI coding agents and local MCP servers inside an operating-syste
 
 | Part | Status |
 |---|---|
-| Receipt signing, verification, chaining and Git binding | Working on Linux x86_64 |
-| macOS | Written, but not yet compiled or tested |
-| Linux arm64 | Not yet tested |
+| Receipt signing, verification, chaining and Git binding | Passes its tests on Ubuntu 22.04 and 24.04 (x86_64, arm64) and macOS 15 (Apple silicon, Intel) |
 | Sandbox: macOS Seatbelt | Milestone 2 |
 | Sandbox: Linux namespaces and Landlock | Milestone 3 |
 | Network rules and MCP servers | Milestone 4 |
 | Releases, GitHub Action and Homebrew | Milestone 5 |
 
-No agent, macOS version or Linux distribution is supported yet. WSL2 is untested.
+**No platform or agent is supported yet**, because the sandbox does not exist. WSL2 is untested.
 
 ## Build
 

@@ -531,7 +531,7 @@ The brief places CI in Milestone 5. I recommend **building it up from Milestone 
 | M4 | Network isolation and MCP tests |
 | M5 | Release pipeline, `stanch-action`, Homebrew tap |
 
-The workflow files are written but have not run. They run only once `Zarqnix/stanch` exists on GitHub. Until then, `make ci` on this machine is the only check, and it covers Linux x86_64 only.
+Hosted CI has run at [Zarqnix/stanch](https://github.com/Zarqnix/stanch) since Milestone 1. `make ci` covers only the machine it runs on.
 
 **Cost.** Standard GitHub runners, including arm64 and macOS, are free and unlimited for public repositories. A private repository would consume a limited allowance. No paid service is used.
 
@@ -634,7 +634,7 @@ signed tag
 
 ## 10. Support matrix
 
-Nothing is supported yet. A row changes only when a recorded test passes.
+Nothing is supported yet. A row changes only when a recorded test passes. Receipt handling is already tested on macOS 15 and Ubuntu 22.04 and 24.04, but a platform counts as supported only once its sandbox works.
 
 | Platform or agent | Status |
 |---|---|
@@ -682,7 +682,7 @@ The licence is **Apache-2.0**, chosen for its explicit patent grant.
 | **M4** Network and MCP | No traffic escapes `none`; allowlist and MCP tests pass | None |
 | **M5** Release | Full CI matrix and a trial pre-release pass; action and tap CI pass | Approval for each repository, tag and release |
 
-The macOS crypto backend is written in M1 but cannot be compiled on this Linux machine. It stays unverified until a macOS runner or Mac is available. On any platform without a finished sandbox backend, `stanch run` and `stanch mcp` exit 71.
+The macOS crypto backend was written on Linux and is tested on GitHub's macOS runners. On any platform without a finished sandbox backend, `stanch run` and `stanch mcp` exit 71.
 
 ---
 
