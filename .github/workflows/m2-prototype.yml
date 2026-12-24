@@ -31,13 +31,18 @@ jobs:
         with:
           persist-credentials: false
       - run: sw_vers; prototypes/m2-refusals/syntax.sh
-      - if: always()
-        run: make -k -j3 build/stanch build/unit_tests build/mkreceipt 2>&1 | grep -v '^cc '
-      - if: always()
+      - id: build
+        if: ${{ !cancelled() }}
+        run: make -s -k -j3 build/stanch build/unit_tests build/mkreceipt
+      - if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        timeout-minutes: 6
         run: build/unit_tests
-      - if: always()
+      - if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        timeout-minutes: 6
         run: build/stanch selfcheck
-      - if: always()
+      - if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        timeout-minutes: 6
         run: tests/integration/test_macos.sh
-      - if: always()
+      - if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        timeout-minutes: 6
         run: tools/ci-standard-account.sh

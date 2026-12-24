@@ -12,6 +12,7 @@ die() {
     [ ! -s "$T/out" ] || head -n 12 "$T/out" | sed 's/^/    /' >&2
     FAILED=$((FAILED + 1))
 }
+[ -x "$STANCH" ] || { echo "FAIL test_macos: $STANCH is not built" >&2; exit 1; }
 set +e
 
 W=$T/w
@@ -171,7 +172,7 @@ signal.signal(signal.SIGTERM, signal.SIG_IGN); signal.signal(signal.SIGHUP, sign
 open("p3", "w").write(str(os.getpid()))
 time.sleep(300)
 PY
-allowed '/usr/bin/python3 daemon.py; while [ ! -s p3 ]; do :; done'
+allowed '/usr/bin/python3 daemon.py; for i in $(seq 100); do [ -s p3 ] && exit 0; sleep 0.1; done; exit 1'
 for f in p1 p2 p3; do ! kill -0 "$(cat $f)" 2>/dev/null || die "process $f outlived the run"; done
 for sig in INT TERM HUP; do
     rm -f p4
@@ -180,7 +181,10 @@ for sig in INT TERM HUP; do
 import signal, subprocess, sys, time, os
 signal.signal(signal.SIGINT, signal.default_int_handler)
 p = subprocess.Popen(sys.argv[2:])
-while not (os.path.exists("p4") and os.path.getsize("p4")): time.sleep(0.05)
+end = time.time() + 30
+while not (os.path.exists("p4") and os.path.getsize("p4")):
+    if p.poll() is not None or time.time() > end: p.kill(); sys.exit("the command did not start")
+    time.sleep(0.05)
 p.send_signal(getattr(signal, "SIG" + sys.argv[1]))
 sys.exit(p.wait(60))' "$sig" "$STANCH" run -- /bin/sh -c 'sleep 300 & echo $! >p4; wait' >"$T/out" 2>&1 && die "SIG$sig was ignored"
     grep -q "receipt written" "$T/out" || die "no receipt after SIG$sig"
