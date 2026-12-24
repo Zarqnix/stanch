@@ -37,10 +37,13 @@ int st_probe(int argc, char **argv) {
         return fd < 0 && (errno == EPERM || errno == EACCES) ? 0 : 1;
     }
     if (argc == 4 && strcmp(argv[0], "burst") == 0) {
-        int n = atoi(argv[1]), refused = 0;
+        char *end;
+        long n = strtol(argv[1], &end, 10), refused = 0;
+        if (*end || n < 0 || n > 1000000)
+            return ST_EXIT_USAGE;
         bool same = strcmp(argv[2], "same") == 0;
-        for (int i = 0; i < n; i++) {
-            char *path = st_asprintf("%s.%d", argv[3], same ? 0 : i);
+        for (long i = 0; i < n; i++) {
+            char *path = st_asprintf("%s.%ld", argv[3], same ? 0 : i);
             int fd = open(path, O_WRONLY | O_CREAT | O_CLOEXEC, 0644);
             if (fd >= 0)
                 close(fd);
@@ -48,7 +51,7 @@ int st_probe(int argc, char **argv) {
                 refused++;
             free(path);
         }
-        printf("%d\n", refused);
+        printf("%ld\n", refused);
         return refused == n ? 0 : 1;
     }
     return ST_EXIT_USAGE;
@@ -82,6 +85,9 @@ static int run(const check *c, const char *const *args, st_buf *out) {
         return -1;
     pid_t pid = fork();
     if (pid == 0) {
+        st_strv argv = {0};
+        for (size_t i = 0; args[i]; i++)
+            st_strv_add(&argv, args[i]);
         char *log = st_asprintf("%s/messages", c->root);
         int e = open(log, O_WRONLY | O_CREAT | O_TRUNC, 0600);
         int null = open("/dev/null", O_RDONLY);
@@ -90,7 +96,7 @@ static int run(const check *c, const char *const *args, st_buf *out) {
             _exit(ST_EXIT_INTERNAL);
         close(p[0]);
         close(p[1]);
-        execvp(args[0], (char *const *)(uintptr_t)args);
+        execvp(argv.v[0], argv.v);
         _exit(ST_EXIT_INTERNAL);
     }
     close(p[1]);

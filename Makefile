@@ -104,10 +104,10 @@ tidy: $(TIDY)
 $(TIDY): tidy/%: %.c
 	$(CLANG_TIDY) --quiet --warnings-as-errors='*' $< -- $(CPPFLAGS) -std=c11
 
-# The analyzer cannot see that fork() ends in _exit(), so gitstate.c alone is
+# The analyzer cannot see that fork() ends in _exit(), so these two files are
 # exempt from the file descriptor leak check.
 analyze: $(patsubst %.c,build/analyze/%.o,$(LIB_SRC) src/main.c)
-build/analyze/src/gitstate.o: ANALYZE_FLAGS := -Wno-analyzer-fd-leak
+build/analyze/src/gitstate.o build/analyze/src/cmd_selfcheck.o: ANALYZE_FLAGS := -Wno-analyzer-fd-leak
 build/analyze/%.o: %.c
 	@mkdir -p $(@D)
 	$(CC) $(CPPFLAGS) -std=c11 -O1 -Werror -fanalyzer $(ANALYZE_FLAGS) -c $< -o $@
