@@ -24,7 +24,7 @@ jobs:
       fail-fast: false
       matrix:
         os: [ubuntu-24.04, ubuntu-24.04-arm]
-        what: [exact, npm, make-stanch, make-git, configure]
+        what: [exact, tools]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 40
     env:
@@ -33,7 +33,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - run: sudo apt-get update -q && sudo apt-get install -qy build-essential libssl-dev zlib1g-dev strace >/dev/null
+      - run: sudo apt-get update -q && sudo apt-get install -qy build-essential libssl-dev zlib1g-dev strace gdb >/dev/null
       - run: |
           uname -r; nproc; lscpu | grep 'Model name'; cat /sys/kernel/security/lsm; echo; node --version; npm --version
           mkdir "$RUNNER_TEMP/b"
@@ -50,7 +50,9 @@ jobs:
           }
           export MODES="confine count count-spin20 count-spin100"
           case $WHAT in
+          tools) "$P/tools.sh" "$C" ;;
           exact)
+              export SPIN=20
               cd "$RUNNER_TEMP"
               python3 "$P/exact.py" "$C" "$RUNNER_TEMP/b/burst" 20 2
               SRC=$RUNNER_TEMP/stanch python3 "$P/compare_strace.py" "$C" "$RUNNER_TEMP/stanch"

@@ -32,3 +32,17 @@ sudo useradd -m plain && sudo -u plain journalctl --since "-5min" --no-pager -o 
 echo "--- kernel ring buffer as this user"
 dmesg 2>&1 | grep -ci landlock
 cat /proc/sys/kernel/dmesg_restrict
+echo "--- the same with auditing switched on by root"
+sudo apt-get install -qy auditd >/dev/null 2>&1
+sudo systemctl stop auditd 2>/dev/null
+sudo auditctl -e 1 | head -3
+for n in 1 1500 5000; do
+    from=$(date '+%F %T')
+    sleep 1
+    BURST_SHARED=$W/w/shared "$C" -m confine "${roots[@]}" -w "$W/w" -w /dev/null -- "$B" same "$n" 1 "$W/secret"
+    echo "=== $n refusals, burst exit $?"
+    sleep 3
+    look "as this user" env
+    look "as root" sudo
+done
+sudo auditctl -s | tr '\n' ' '

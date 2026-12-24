@@ -35,7 +35,7 @@ def run(name):
                 lines = open(out, errors="replace").read().splitlines()
                 got.append(sum(bool(re.search(r"= -1 (EACCES|EPERM|EROFS) ", l)) for l in lines))
             else:
-                subprocess.run([counter, "-m", "count", "-o", out, *confined(ws), script], **quiet)
+                subprocess.run([counter, "-m", "count", "-s", os.environ.get("SPIN", "0"), "-o", out, *confined(ws), script], **quiet)
                 c = json.load(open(out))
                 got.append(c["refused"] + c["blocked"])
     return name, got

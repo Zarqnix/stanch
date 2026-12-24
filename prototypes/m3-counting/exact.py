@@ -24,7 +24,7 @@ with tempfile.TemporaryDirectory(dir=os.getcwd()) as top:
             out = os.path.join(top, f"out-{mode}-{kind}-{n}")
             if os.path.exists(shared):
                 os.unlink(shared)
-            p = subprocess.run([counter, "-m", mode, *roots, "-w", ws, "-w", "/dev/null", "-o", out, "--",
+            p = subprocess.run([counter, "-m", mode, "-s", os.environ.get("SPIN", "0"), *roots, "-w", ws, "-w", "/dev/null", "-o", out, "--",
                                 burst, kind, str(n), str(workers), secret],
                                env={**os.environ, "BURST_SHARED": shared}, timeout=60)
             truth = struct.unpack("q", open(shared, "rb").read(8))[0]

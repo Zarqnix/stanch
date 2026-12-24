@@ -1,9 +1,9 @@
 /* SPDX-License-Identifier: Apache-2.0 */
 /* Prototype: counts refused system calls of a confined process tree.
  *
- *   counter [-m bare|confine|count|count-stat] [-n] [-s MICROSECONDS] [-r PATH]... [-w PATH]...
+ *   counter [-m bare|confine|count|count-stat] [-n] [-p] [-s MICROSECONDS] [-r PATH]... [-w PATH]...
  *           [-o FILE] -- command...
- *   -n allows the network; -s polls before sleeping
+ *   -n allows the network; -p allows ptrace; -s polls before sleeping
  *
  * Landlock refuses; ptrace only reads the results. A few calls that a sandbox
  * blocks outright go to a seccomp listener, which refuses and counts them.
@@ -69,13 +69,14 @@ static const int stats[] = {
 
 /* Always refused, because each could weaken the sandbox. */
 static const int blocked[] = {__NR_io_uring_setup, __NR_mount, __NR_umount2, __NR_pivot_root,
-                              __NR_unshare, __NR_setns, __NR_ptrace, __NR_bpf, __NR_keyctl,
+                              __NR_unshare, __NR_setns, __NR_bpf, __NR_keyctl,
                               __NR_add_key, __NR_request_key, __NR_perf_event_open,
-                              __NR_userfaultfd, __NR_open_tree, __NR_move_mount, __NR_fsopen};
+                              __NR_userfaultfd, __NR_open_tree, __NR_move_mount, __NR_fsopen,
+                              __NR_ptrace /* last: -p drops it */};
 
 static _Atomic long refused_blocked;
 static long traced, refused, threads_seen;
-static int spin_us, network;
+static int spin_us, network, allow_ptrace;
 
 static void landlock(char **ro, int nro, char **rw, int nrw) {
     int abi = (int)syscall(__NR_landlock_create_ruleset, NULL, 0, LANDLOCK_CREATE_RULESET_VERSION);
@@ -249,7 +250,7 @@ int main(int argc, char **argv) {
     char *ro[64], *rw[64];
     const char *out = NULL;
     int nro = 0, nrw = 0, o;
-    while ((o = getopt(argc, argv, "+m:r:w:o:s:n")) != -1) {
+    while ((o = getopt(argc, argv, "+m:r:w:o:s:np")) != -1) {
         if (o == 'm')
             mode = !strcmp(optarg, "bare") ? BARE : !strcmp(optarg, "confine") ? CONFINE
                  : !strcmp(optarg, "count-stat") ? COUNT_STAT : COUNT;
@@ -259,6 +260,8 @@ int main(int argc, char **argv) {
             rw[nrw++] = optarg;
         else if (o == 'n')
             network = 1;
+        else if (o == 'p')
+            allow_ptrace = 1;
         else if (o == 's')
             spin_us = atoi(optarg);
         else if (o == 'o')
@@ -277,7 +280,7 @@ int main(int argc, char **argv) {
             landlock(ro, nro, rw, nrw);
         struct sock_filter f[2 * (N(core) + N(stats) + N(blocked)) + 16];
         if (mode != BARE) {
-            size_t n = build(f, (const int *const[]){blocked}, (const size_t[]){N(blocked)}, 1,
+            size_t n = build(f, (const int *const[]){blocked}, (const size_t[]){N(blocked) - (size_t)allow_ptrace}, 1,
                              SECCOMP_RET_USER_NOTIF);
             send_fd(s[1], install(f, n, SECCOMP_FILTER_FLAG_NEW_LISTENER |
                                                  /* else a signal can make an answered call run
