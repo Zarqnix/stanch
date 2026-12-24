@@ -67,6 +67,15 @@ def tally(evs, tag):
     return n
 
 
+def merge(*sources):
+    """Joins sources. One thread cannot log two events at the same clock tick."""
+    seen = {}
+    for text in sources:
+        for e in events(text):
+            seen[(e.get("machTimestamp"), e.get("threadID"), e.get("eventMessage"))] = e
+    return seen.values()
+
+
 def show(start, pred, *extra):
     return subprocess.run(["/usr/bin/log", "show", "--style", "ndjson", "--info", "--debug", *extra,
                            "--start", start, "--predicate", pred], capture_output=True, text=True)
@@ -103,6 +112,7 @@ def run(name, mode, count, procs, pause):
         text = f.read()
     rows = [("live", tally(events(text), tag))]
     rows += [(f"show+{w}s", tally(events(s.stdout), tag)) for w, s in zip((0, 2, 6), shows)]
+    rows.append(("merged", tally(merge(text, *(s.stdout for s in shows)), tag)))
     loss = show(start, "type == lossEvent", "--loss")
     lost = [e for e in events(loss.stdout) if "loss" in str(e.get("eventType")).lower()]
     print(f"{name:20} true={truth} burst={end - t:.2f}s loss-records={len(lost)}")
