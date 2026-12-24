@@ -5,7 +5,7 @@
 | Status | **R7 approved on 2026-12-24** (Option E) |
 | Date | 2026-12-24 |
 | Branch | `m2-macos-seatbelt`, commits `7901922` to `02b549e` |
-| Scope | The refusal-counting prototype only. The rest of the macOS sandbox has not been started |
+| Scope | The refusal-counting prototype only |
 | Tested on | macOS 27.2.1 (MacBook Air, Apple silicon); macOS 15.8.3 (GitHub, Intel and Apple silicon) |
 | Not tested | macOS 14 and 26: GitHub supplied no machine |
 
@@ -158,6 +158,7 @@ It takes two to four minutes, needs no root, and exits with an error if a wrong 
 
 ```sh
 cd ~/stanch-m2 && git pull
+git checkout 40e9e67   # the prototype has since been removed
 cc -std=c11 -D_DARWIN_C_SOURCE -O2 -o burst prototypes/m2-refusals/burst.c
 python3 prototypes/m2-refusals/diagnose.py ./burst out
 ```

@@ -5,7 +5,8 @@ name: CI
 on:
   pull_request:
   push:
-    branches: [main]
+    # Milestone branches too: main accepts only commits that already passed ci-ok.
+    branches: [main, "m[0-9]*-*"]
   merge_group:
 
 permissions:
@@ -13,7 +14,7 @@ permissions:
 
 concurrency:
   group: ci-${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
 defaults:
   run:
@@ -49,8 +50,8 @@ jobs:
       - run: make -j4 CC=${{ matrix.cc }} test
       - run: build/stanch --version
 
-  # Also signs this platform's receipts. A separate job would need another macOS
-  # machine, and those are scarce.
+  # Also tests the sandbox and signs this platform's receipts. Separate jobs would
+  # each need another macOS machine, and those are scarce.
   build-macos:
     name: build-macos (${{ matrix.os }})
     strategy:
@@ -60,7 +61,7 @@ jobs:
           - {os: macos-15, name: macos-arm64}
           - {os: macos-15-intel, name: macos-x86_64}
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 20
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -68,6 +69,8 @@ jobs:
       - run: tools/python-env.sh
       - run: make -j3 test
       - run: build/stanch --version
+      - run: build/stanch selfcheck
+      - run: tools/ci-standard-account.sh
       - run: tests/interop/produce.sh "receipts/${{ matrix.name }}"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:

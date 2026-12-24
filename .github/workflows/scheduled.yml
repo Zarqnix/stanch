@@ -24,7 +24,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        target: [json, toml, receipt]
+        target: [json, toml, receipt, refusals]
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     steps:
@@ -51,6 +51,21 @@ jobs:
             build/fuzz/oom-*
             build/fuzz/timeout-*
 
+  # Repeats the timing-sensitive macOS tests, to expose rare failures.
+  macos-repeat:
+    runs-on: macos-15
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: make -j3 build/stanch build/mkreceipt
+      - run: |
+          for _ in 1 2 3 4 5; do
+              build/stanch selfcheck
+              tests/integration/test_macos.sh
+          done
+
   # Finds operating system changes before users do.
   newest-images:
     if: github.event_name == 'workflow_dispatch' || github.event.schedule == '43 3 * * 1'
@@ -69,6 +84,8 @@ jobs:
       - if: runner.os == 'macOS'
         run: tools/python-env.sh
       - run: make -j3 test
+      - if: runner.os == 'macOS'
+        run: build/stanch selfcheck
 
   scorecard:
     if: github.event_name == 'workflow_dispatch' || github.event.schedule == '43 3 * * 1'
