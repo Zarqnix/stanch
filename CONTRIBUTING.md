@@ -16,6 +16,8 @@ make ci
 
 This runs every check that one Linux machine can do, in parallel. Logs are in `build/ci-logs/`. A missing tool is a failure, not a skip.
 
+On macOS, install Apple's command line tools (`xcode-select --install`), then run `make test` and `build/stanch selfcheck`.
+
 | Target | What it does |
 |---|---|
 | `make test` | Unit and integration tests |

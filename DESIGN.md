@@ -130,7 +130,9 @@ stanch/
 │   │   ├── sandbox.h             M1  Backend interface
 │   │   ├── sandbox_none.c        M1  Placeholder that always refuses
 │   │   ├── macos_seatbelt.c      M2
-│   │   ├── macos_refusals.c      M2
+│   │   ├── seatbelt_profile.c    M2  Builds the rules; tested on every platform
+│   │   ├── macos_log.c           M2  Reads the system log
+│   │   ├── refusals.c            M2  Counts refusals; tested on every platform
 │   │   ├── linux_namespaces.c    M3
 │   │   ├── linux_landlock.c      M3
 │   │   ├── linux_seccomp.c       M3
@@ -224,7 +226,7 @@ A strict workspace-only sandbox stops most agents from working:
 
 - **They store state in the home directory**, for example `~/.claude` or `~/.codex`.
 - **They call a hosted model.** A cloud-backed agent cannot function under `--net=none`. It needs `--net-allow <model-api-host>`.
-- **They may keep credentials in the macOS Keychain.** Allowing Keychain access would expose far more than one token, so Stanch denies it. Users pass an API key through `[environment]` instead. **[To test, M2]**
+- **They may keep credentials in the macOS Keychain.** Allowing Keychain access would expose far more than one token, so Stanch denies it. Users pass an API key through `[environment]` instead.
 
 The proposal is to keep the default strict and ship tested example policies for each agent. An agent's state directory often contains its own login token, so exposing it is a visible, opt-in choice. **[D4]**
 
@@ -247,7 +249,8 @@ The proposal is to keep the default strict and ship tested example policies for 
 | `exit_code` | integer | As in section 4.1 |
 | `policy_hash` | string | SHA-256 of the effective policy (section 5.5) |
 | `network_mode` | string | `none`, `allow` or `allowlist` |
-| `refusal_count` | integer or null | Section 6.3. Null means the count could not be confirmed as complete |
+| `refusal_count` | integer or null | Exact number of refused operations, or null if it is not known. Always null on macOS (section 6.1) |
+| `refusal_count_min` | integer or null | At least this many operations were refused. Null means nothing is known, not zero. Never above `refusal_count` **[R7]** |
 | `git_head_sha` | string or null | `HEAD` when the run **started** |
 | `git_diff_sha256` | string or null | Section 5.4 |
 | `previous_receipt_hash` | string or null | Section 5.6 |
@@ -351,7 +354,13 @@ A chain detects edited or removed links in the middle. It cannot reveal that a u
 
 ### 6.0 Shared rules
 
-**Write-protected in the workspace:** `.git/config`, `.git/config.worktree`, `.git/hooks`, `.git/info/attributes`, `.git/commondir`, `stanch.toml`, `.stanch/`, `stanch_receipt.json`, and the `.git` entry itself against replacement. Normal `git add` and `git commit` should still work, while `git config` and `git remote add` are refused.
+**Write-protected, at any depth in the workspace:**
+
+- **Git:** the `.git` entry itself, and inside it `config`, `config.worktree`, `commondir`, `gitdir`, `hooks`, `info`, `modules` and `worktrees`
+- **Editors and agents [D7]:** `.vscode/`, `.idea/`, `.mcp.json`, `.claude/settings.json`, `.claude/settings.local.json`, and the `.claude` entry itself
+- **Stanch:** `stanch.toml`, `.stanch/`, `stanch_receipt.json`
+
+`git add` and `git commit` work. These do not, because each needs to write a protected file: `git config`, `git remote add`, `git init`, `git clone` into the workspace, and commits inside a submodule or linked worktree.
 
 **Unreadable:** `.env` and `.env.*` at any depth; `~/.ssh`, `~/.aws`, `~/.gnupg`, `~/.kube`; and Stanch's own keys. This includes `.env.example` unless the policy allows it.
 
@@ -366,26 +375,34 @@ A chain detects edited or removed links in the middle. It cannot reveal that a u
 ```scheme
 (version 1)
 (deny default (with message "stanch-<random>"))
-; minimum system reads, process and Mach services, found by testing
-(allow file-read* file-write* (subpath (param "WORKSPACE")))
-; later rules win, so denials come last
-(deny file-write* (literal (param "GIT_CONFIG")) (subpath (param "GIT_HOOKS")) ...)
-(deny file-read* file-write* (regex #"/\.env($|\.[^/]*$)") ...)
-(deny network*)
+; listed system directories, sysctls and Mach services
+(allow file-read* file-write* ... (subpath (param "WORKSPACE")))
+; the last matching rule wins, so protections come last
+(deny file-write* file-link (regex #"/[.][Gg][Ii][Tt]/[Hh]...") ...)
+(deny file-read-data file-write* ... (regex #"/[.][Ee][Nn][Vv]([.][^/]*)?(/|$)"))
 ```
 
-Case-insensitive file systems need care: `.ENV` must be denied too. **[To test, M2]**
+- **Case.** macOS file systems usually ignore case, so protected names match in any case. A few Unicode characters, such as the long s, are treated as plain letters. New names containing them are refused.
+- **No keychain, LaunchServices or launchd.** Each could act outside the sandbox. `open`, `osascript` and keychain logins therefore fail.
+- **Other programs' details stay hidden.** The process list with arguments and environment is not readable.
+- **`.env` files** can be seen in a listing, but not read or changed.
+- **`~/.gitconfig` is not readable.** Stanch passes only the user's Git name and email to the command.
 
-**Refusal counting.** Seatbelt reports denials to the macOS unified log. Each run uses a random tag so that only its own events are counted. The risks are:
+**Refusal counting [R7].** Seatbelt reports refusals to the macOS system log, and macOS can lose those reports without saying so. An exact count is therefore not possible. Receipts from macOS carry a **minimum**, and `refusal_count` is always null. The measurements are in [docs/milestone-2-refusal-counting.md](docs/milestone-2-refusal-counting.md).
 
-- macOS may combine repeated denials into a "duplicate reports" line. The parser must add that number. **[To test, M2]**
-- The live log may drop events under load or require administrator rights. **[To test, M2]**
+- Each run has a random tag, so only its own refusals are counted.
+- Repeated refusals arrive as one line plus "N duplicate reports", which is added to the count.
+- Stanch reads both the live log and the saved log, and uses the higher number. It does not add them, because they describe the same events.
+- After the command ends, Stanch causes marker refusals. A log that shows no marker is not trusted. If neither log shows one, the minimum is null.
+- A standard (non-administrator) account cannot read the log, so its minimum is null.
 
-To detect loss, Stanch triggers a known marker denial at the end, waits for it, and compares the live count with a `log show` query. If the two cannot be reconciled, `refusal_count` is **null** and a warning is printed. A guessed number is never signed.
+That the minimum never exceeds the true number is supported by tests, not by any statement from Apple. A low minimum is not evidence that few operations were refused.
 
-Stanch cannot promise that Apple's log never loses events. The promise is: **an exact count, or an explicit null.** Bursts of 1,500 and 5,000 must be exact to pass Milestone 2.
+**Signals and orphans.** The command gets its own process group and, when interactive, the terminal foreground. `Ctrl-C`, `SIGTERM` and `SIGHUP` are forwarded. `SIGTERM` and `SIGHUP` become `SIGKILL` after 10 seconds, and a third `Ctrl-C` kills at once.
 
-**Signals and orphans.** The child gets its own process group and, when interactive, the terminal foreground. `Ctrl-C` is forwarded. After a grace period, remaining processes are killed. macOS has no PID namespace, so a process that detaches must be found by tracking forks. One that evades tracking is still permanently confined by Seatbelt. **[To test, M2]**
+macOS has no PID namespace, and a process can leave its parent, group and session. It cannot leave its sandbox. After the command ends, Stanch asks the kernel which processes have this run's sandbox, and stops them. The query uses `sandbox_check`, which Apple does not document. If it is missing, Stanch prints a warning, and any process left behind stays confined.
+
+**Git after the run.** Stanch hashes the changes with Git running under its own profile: no network, and writes only to a temporary directory and `.git/lfs`.
 
 ### 6.2 Linux: namespaces, Landlock and seccomp
 
@@ -505,7 +522,7 @@ An allowed host can still carry data out. Allowing `github.com` lets an agent pu
 | Git | Clean, dirty, untracked, renamed, no commits, no repository, worktree, submodule, LFS |
 | Containment | An escape suite: symlinks, hard links, renames, `/proc`, sockets, `.git` replacement, nested namespaces |
 | Fail-closed | Each setup step forced to fail; the command must never start |
-| Refusals | Exactly 0, 1, 1,500 and 5,000 |
+| Refusals | 0, 1, 1,500 and 5,000. Linux: exact. macOS: the minimum is never above the true number, and an unreadable log gives null |
 | Signals | `Ctrl-C` with children, grandchildren and detached processes |
 | Cross-platform | Linux receipt verified on macOS, and the reverse |
 
@@ -526,7 +543,7 @@ The brief places CI in Milestone 5. I recommend **building it up from Milestone 
 | Milestone | Pipeline work |
 |---|---|
 | M1 | `make ci` runs every local check. Pull request workflow for Linux builds, tests, sanitizers, fuzzing and static analysis; macOS crypto build |
-| M2 | macOS sandbox, burst-count and signal tests |
+| M2 | macOS sandbox, refusal and signal tests |
 | M3 | Linux escape suite, exit-71 tests, cross-platform receipt job |
 | M4 | Network isolation and MCP tests |
 | M5 | Release pipeline, `stanch-action`, Homebrew tap |
@@ -543,11 +560,11 @@ Every job below must pass before merging.
 |---|---|---|
 | `lint` | Linux | Formatting; workflow and shell script checks (`actionlint`, `zizmor`, `shellcheck`) |
 | `build-linux` | Ubuntu 22.04 and 24.04, each on x86_64 and arm64 | Zero warnings with GCC and Clang; unit tests; OpenSSL 3.0.2 on 22.04 |
-| `build-macos` | Apple silicon and Intel | Zero warnings; unit tests; `selfcheck` from M2 |
+| `build-macos` | Apple silicon and Intel | Zero warnings; unit tests; `selfcheck`; the macOS escape suite, refusal bursts and signal handling. One job, because Mac runners are scarce |
 | `sanitizers` | Linux and macOS | Full test suite under ASan and UBSan |
 | `static-analysis` | Linux | CodeQL, `clang-tidy`, GCC `-fanalyzer` |
 | `fuzz-smoke` | Linux | Each parser fuzzed for a few minutes, starting from saved inputs |
-| `containment` | Linux and macOS | Escape suite, refusal bursts, signal handling |
+| `containment` | Linux, from M3 | Escape suite, refusal bursts, signal handling |
 | `fail-closed` | Ubuntu 24.04 | Exit 71 with Landlock unavailable, and with the AppArmor profile absent |
 | `receipts-produce` → `receipts-cross-verify` | Linux and macOS | Each platform verifies the other's receipts and rejects tampered copies |
 | `coverage` | Linux | Line and branch coverage reported; crypto, receipt and policy code must stay at or above 90% of lines |
@@ -665,6 +682,7 @@ All recommendations were approved on 2026-12-24, with one condition on D9.
 | **D9** | How to count refusals on Linux? | Option A, starting with a prototype in M3. **Condition:** report the wall-clock overhead on `npm install` and on a compile. If it exceeds about 25%, reconsider: make counting opt-in, or record null on kernels before Landlock ABI 7 |
 | **D10** | Minimum Landlock version? | ABI 3, which excludes Ubuntu 22.04's original kernel |
 | **D11** | Start CI in Milestone 1 instead of Milestone 5? | **Yes.** Each milestone is then approved on test evidence |
+| **R7** | macOS cannot give an exact refusal count (found in M2). What should the receipt say? | **Approved:** `refusal_count` is null on macOS, and the new `refusal_count_min` holds a minimum |
 | **D12** | Require independent code review before merging? | Yes, once there is a second maintainer. Until then, require all automated checks |
 
 The licence is **Apache-2.0**, chosen for its explicit patent grant.
@@ -677,7 +695,7 @@ The licence is **Apache-2.0**, chosen for its explicit patent grant.
 |---|---|---|
 | **M0** Design | This document is approved | Review |
 | **M1** Core and crypto | Receipts sign, verify and chain; the every-byte tamper test and Git tests pass on Linux; `make ci` passes | A C compiler, `make` and `libssl-dev` on this machine. Optional: approval to create `Zarqnix/stanch`, so hosted CI can run |
-| **M2** macOS | `selfcheck` passes and burst counts are exact on macOS | **A Mac, or approval to use GitHub's macOS runners** |
+| **M2** macOS | `selfcheck` and the escape suite pass, and the refusal minimum is never above the true number **[R7]** | **A Mac, or approval to use GitHub's macOS runners** |
 | **M3** Linux | Escape suite and exit-71 tests pass; receipts verify both ways | `sudo` to install the AppArmor profile |
 | **M4** Network and MCP | No traffic escapes `none`; allowlist and MCP tests pass | None |
 | **M5** Release | Full CI matrix and a trial pre-release pass; action and tap CI pass | Approval for each repository, tag and release |

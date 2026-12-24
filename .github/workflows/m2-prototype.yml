@@ -39,3 +39,5 @@ jobs:
         run: build/stanch selfcheck
       - if: always()
         run: tests/integration/test_macos.sh
+      - if: always()
+        run: tools/ci-standard-account.sh
