@@ -1,0 +1,128 @@
+#!/usr/bin/env bash
+# SPDX-License-Identifier: Apache-2.0
+# Finds out which Seatbelt rules this macOS version understands and how they act.
+set -uo pipefail
+W=$(cd "$(mktemp -d "${TMPDIR:-/tmp}/sx.XXXXXX")" && pwd -P)
+sw_vers -productVersion
+try() { # try <rule>
+    if out=$(/usr/bin/sandbox-exec -p "(version 1)(allow default)$1" /usr/bin/true 2>&1); then
+        echo "ok    $1"
+    else
+        echo "FAIL  $1 :: ${out:0:160}"
+    fi
+}
+# shellcheck disable=SC2016
+while IFS= read -r rule; do try "$rule"; done <<'R'
+(deny file-ioctl (ioctl-command (_IO "h" 4)))
+(deny file-ioctl (ioctl-command (_IOW "t" 114 1)))
+(deny file-ioctl (ioctl-command TIOCSTI))
+(deny file-ioctl (literal "/dev/dtracehelper") (with no-log))
+(deny file-ioctl (with no-log) (literal "/dev/dtracehelper"))
+(deny file-link (regex #"/x$"))
+(deny file-clone (regex #"/x$"))
+(deny file-map-executable (regex #"/x$"))
+(deny dynamic-code-generation)
+(deny system-fsctl)
+(deny system-socket)
+(deny pseudo-tty)
+(deny process-info* (target others))
+(deny process-info* (target same-sandbox))
+(deny signal (target others))
+(deny user-preference-read)
+(deny ipc-posix-sem)
+(deny ipc-posix-shm*)
+(deny ipc-sysv*)
+(deny iokit-open)
+(deny appleevent-send)
+(deny lsopen)
+(deny process-exec-interpreter)
+(deny sysctl-read (sysctl-name-prefix "kern.proc"))
+(deny sysctl-read (sysctl-name "kern.procargs2"))
+(deny network-outbound (remote unix-socket))
+(deny network-outbound (remote ip))
+(deny network-inbound (local ip))
+(deny network-bind (local ip))
+(deny file-read* (extension "com.apple.sandbox.pty"))
+(deny file-write* (regex #"ſ|K|ﬁ"))
+(deny file-write* (regex #"/[.][Gg][Ii][Tt]/(config|hooks(/|$))"))
+(deny file-write* (regex #"/\.git(/|$)") (with message "m"))
+(deny nvram*)
+(deny mach-register)
+(deny mach-priv*)
+(deny file-search)
+(deny file-test-existence)
+(deny process-codesigning-status*)
+R
+
+cd "$W" || exit 1
+echo secret >.env
+echo cfg >config
+mkdir d
+P='(version 1)(allow default)
+(deny file-read-data file-write* (regex #"/[.]env$"))
+(deny file-write* (regex #"/config$"))
+(deny file-write* (regex #"ſ|K|ﬁ|ﬆ"))'
+t() { # t <name> <command>
+    if /usr/bin/sandbox-exec -p "$P" /bin/sh -c "$2" >"$W/o" 2>&1; then echo "ALLOWED $1"; else echo "refused $1 :: $(head -c 120 "$W/o")"; fi
+}
+t "read .env" 'cat .env'
+t "read .ENV" 'cat .ENV'
+t "hard link .env" 'ln .env l1 && cat l1'
+t "hard link config" 'ln config l2 && echo x >>l2'
+t "clone .env" 'cp -c .env l3'
+t "rename .env" 'mv .env l4'
+t "stat .env" 'stat .env'
+t "create Config" 'rm -f zz; mkdir q && echo x >q/Config'
+t "create conﬁg" 'echo x >d/conﬁg'
+t "create via long s" 'echo x >d/teſt'
+echo "folding, unsandboxed:"
+for n in 'conﬁg:config' 'ſettings:settings' 'hooKs:hooks' 'ﬆanch:stanch' 'co​nfig:config' 'CONFIG:config'; do
+    mkdir f && echo 1 >"f/${n%%:*}"
+    if [ -e "f/${n##*:}" ]; then echo "  SAME      ${n%%:*} = ${n##*:}"; else echo "  different ${n%%:*}"; fi
+    rm -r f
+done
+D='(version 1)(allow default)(deny file-read* (subpath "'$W'/d"))'
+echo hi >d/file
+for p in "$W/d/file" "/System/Volumes/Data$W/d/file" "/.vol/$(stat -f '%d/%i' d/file)"; do
+    if /usr/bin/sandbox-exec -p "$D" /bin/cat "$p" >/dev/null 2>&1; then echo "ALLOWED alias ${p#"$W"}"; else echo "refused alias ${p#"$W"}"; fi
+done
+
+cat >c.c <<'C'
+#include <stdio.h>
+#include <stdlib.h>
+#include <unistd.h>
+#include <signal.h>
+#include <libproc.h>
+extern int sandbox_check(pid_t, const char *, int, ...);
+extern const int SANDBOX_CHECK_NO_REPORT;
+int main(int c, char **v) {
+    (void)c;
+    int n = proc_listallpids(NULL, 0) + 100, hits = 0;
+    pid_t *p = calloc((size_t)n, sizeof *p);
+    n = proc_listallpids(p, n * (int)sizeof *p);
+    int f = 1 | SANDBOX_CHECK_NO_REPORT;
+    for (int i = 0; i < n; i++) {
+        int a = sandbox_check(p[i], "file-write-data", f, v[1]);
+        int b = sandbox_check(p[i], "file-write-data", f, v[2]);
+        if (a == 0 && b == 1) { hits++; printf("hit pid %d\n", p[i]); }
+    }
+    printf("%d pids, %d hits, own a=%d b=%d\n", n, hits, sandbox_check(getpid(), "file-write-data", f, v[1]), sandbox_check(getpid(), "file-write-data", f, v[2]));
+    return 0;
+}
+C
+cc -o c c.c || echo "sandbox_check does not link"
+mkdir in out
+F='(version 1)(deny default)(allow process* file-read* sysctl-read mach-lookup)(allow file-write* (subpath "'$W'/in"))'
+/usr/bin/sandbox-exec -p "$F" /usr/bin/perl -e 'use POSIX; exit if fork; setsid; exit if fork; sleep 8' &
+sleep 1.5
+echo "fingerprint of a detached process (expect 1 hit):"
+pgrep -fl 'sleep 8' | head
+./c "$W/in/x" "$W/out/x"
+echo "log --start formats:"
+for s in "$(date '+%Y-%m-%d %H:%M:%S%z')" "@$(date +%s)"; do
+    /usr/bin/log show --style ndjson --start "$s" --predicate 'processID == 0' 2>&1 | tail -1 | cut -c1-160
+done
+echo "nested sandbox:"
+/usr/bin/sandbox-exec -p '(version 1)(allow default)' /usr/bin/sandbox-exec -p '(version 1)(allow default)' /usr/bin/true; echo "exit $?"
+/usr/bin/sandbox-exec -p '(version 1)(nonsense)' /usr/bin/true; echo "bad profile exit $?"
+cd / && rm -rf "$W"
