@@ -37,7 +37,5 @@ void st_cli_usage(void);
 int st_cmd_run(const st_cli *c);
 int st_cmd_verify(const st_cli *c);
 int st_cmd_selfcheck(const char *self);
-/* Small actions that selfcheck performs inside the sandbox. */
-int st_probe(int argc, char **argv);
 
 #endif

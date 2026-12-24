@@ -24,6 +24,9 @@ static const char system_rules[] =
     "  (literal \"/dev/ptmx\") (subpath \"/dev/fd\")\n"
     /* Records that the licence was accepted. Without it, cc refuses to run. */
     "  (literal \"/Library/Preferences/com.apple.dt.Xcode.plist\"))\n"
+    /* Where cc, git and python3 in /usr/bin find the real programs. Read only:
+     * the same file steers them outside the sandbox. */
+    "(allow file-read* (regex #\"^/private/var/folders/[^/]+/[^/]+/T/xcrun_db$\"))\n"
     "(allow file-read-metadata\n"
     "  (literal \"/dev\") (literal \"/etc\") (literal \"/var\") (literal \"/tmp\")\n"
     "  (literal \"/private\") (literal \"/private/var\") (literal \"/private/tmp\")\n"

@@ -310,8 +310,9 @@ static void trigger_markers(const private_dirs *d, const char *self) {
  *
  * macOS has no process namespace, and a process can detach from its parent, its
  * group and its session. It cannot leave its sandbox, though. This run's sandbox
- * is the only one that may write to `tmp` and may not write to `markers`, so
- * asking the kernel about those two finds every process that belongs to it. */
+ * is the only one that may read `tmp` and may not read `markers`, so asking the
+ * kernel about those two finds every process that belongs to it. The command can
+ * neither remove nor rename them. */
 
 typedef int (*check_fn)(pid_t, const char *, int, ...);
 
@@ -330,8 +331,8 @@ static int find_confined(const private_dirs *d, int sig) {
     int n = proc_listallpids(pids, cap * (int)sizeof *pids), found = 0;
     for (int i = 0; i < n; i++) {
         if (pids[i] <= 1 || pids[i] == getpid() ||
-            check(pids[i], "file-write-data", flags, d->tmp) != 0 ||
-            check(pids[i], "file-write-data", flags, d->markers) != 1)
+            check(pids[i], "file-read-data", flags, d->tmp) != 0 ||
+            check(pids[i], "file-read-data", flags, d->markers) != 1)
             continue;
         found++;
         if (sig)

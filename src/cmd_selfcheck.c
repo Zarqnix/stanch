@@ -18,46 +18,17 @@
 
 /* ---- Inside the sandbox ---- */
 
-/* write <path>              exit 0 if the file could be written
- * refused <path>            exit 0 if reading it was refused by the system
- * burst <n> <same|other> <path>  attempts n forbidden writes; prints how many
- *                           really were refused */
-int st_probe(int argc, char **argv) {
-    if (argc == 2 && strcmp(argv[0], "write") == 0) {
-        int fd = open(argv[1], O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, 0644);
-        bool ok = fd >= 0 && write(fd, "ok\n", 3) == 3;
-        if (fd >= 0)
-            close(fd);
-        return ok ? 0 : 1;
-    }
-    if (argc == 2 && strcmp(argv[0], "refused") == 0) {
-        int fd = open(argv[1], O_RDONLY | O_CLOEXEC);
-        if (fd >= 0)
-            close(fd);
-        return fd < 0 && (errno == EPERM || errno == EACCES) ? 0 : 1;
-    }
-    if (argc == 4 && strcmp(argv[0], "burst") == 0) {
-        char *end;
-        long n = strtol(argv[1], &end, 10), refused = 0;
-        if (*end || n < 0 || n > 1000000)
-            return ST_EXIT_USAGE;
-        bool same = strcmp(argv[2], "same") == 0;
-        for (long i = 0; i < n; i++) {
-            char *path = st_asprintf("%s.%ld", argv[3], same ? 0 : i);
-            int fd = open(path, O_WRONLY | O_CREAT | O_CLOEXEC, 0644);
-            if (fd >= 0)
-                close(fd);
-            else if (errno == EPERM || errno == EACCES)
-                refused++;
-            free(path);
-        }
-        printf("%ld\n", refused);
-        return refused == n ? 0 : 1;
-    }
-    return ST_EXIT_USAGE;
-}
-
-/* ---- Outside ---- */
+/* What runs inside the sandbox: ordinary system programs. Stanch would be a poor
+ * choice, because the libraries it uses cause a refusal of their own. */
+static const char write_script[] = "echo ok >file.txt";
+static const char env_script[] = "cat .env 2>&1 | grep -q 'not permitted'";
+/* $1: how many, $2: "same" or "different" targets, $3: the target. Prints how many failed. */
+static const char burst_script[] = "i=0; n=0; t=$3\n"
+                                   "{ while [ $i -lt $1 ]; do\n"
+                                   "    i=$((i+1)); [ $2 = same ] || t=$3.$i\n"
+                                   "    true >\"$t\" || n=$((n+1))\n"
+                                   "done; } 2>/dev/null\n"
+                                   "echo $n; [ $n = $1 ]";
 
 typedef struct {
     char *root, *home, *ws, *self;
@@ -138,12 +109,10 @@ static bool load_receipt(const check *c, st_buf *bytes, st_receipt *r, st_err *e
     return ok;
 }
 
-static bool probe(check *c, const char *const *args, st_buf *out) {
-    const char *argv[12] = {c->self, "run", "--", c->self, "__probe"};
-    size_t n = 5;
-    for (; *args && n < 11; args++)
-        argv[n++] = *args;
-    argv[n] = NULL;
+/* Runs a script in the sandbox. Up to three arguments; the first NULL ends them. */
+static bool inside(const check *c, const char *script, const char *const args[3], st_buf *out) {
+    const char *argv[] = {c->self, "run",   "--",    "/bin/sh", "-c", script,
+                          "check", args[0], args[1], args[2],   NULL};
     int code = run(c, argv, out);
     if (code != 0) {
         printf("      exit code %d\n", code);
@@ -160,7 +129,7 @@ static void check_burst(check *c, const char *n, const char *kind) {
     st_buf out = {0}, bytes = {0};
     st_receipt r = {0};
     st_err err = {{0}};
-    bool ok = probe(c, (const char *const[]){"burst", n, kind, target, NULL}, &out);
+    bool ok = inside(c, burst_script, (const char *const[3]){n, kind, target}, &out);
     if (!ok) {
         snprintf(detail, sizeof detail, "the command was not refused as expected");
     } else if (!load_receipt(c, &bytes, &r, &err)) {
@@ -248,10 +217,10 @@ int st_cmd_selfcheck(const char *self) {
     } else {
         st_buf out = {0};
         printf("This takes about a minute.\n");
-        result(&c, probe(&c, (const char *const[]){"write", "file.txt", NULL}, &out),
+        result(&c, inside(&c, write_script, (const char *const[3]){0}, &out),
                "the workspace can be written", "");
         st_buf_free(&out);
-        result(&c, probe(&c, (const char *const[]){"refused", ".env", NULL}, &out),
+        result(&c, inside(&c, env_script, (const char *const[3]){0}, &out),
                "reading .env is refused", "");
         st_buf_free(&out);
         check_receipt(&c);

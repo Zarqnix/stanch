@@ -18,13 +18,11 @@ static int version(void) {
 }
 
 int main(int argc, char **argv) {
-    /* Used by Stanch itself. See sandbox.h and cli.h. */
+    /* Used by Stanch itself. See sandbox.h. */
     if (argc > 1 && strcmp(argv[1], "__enter") == 0)
         return st_sandbox_enter(argc - 2, argv + 2);
     if (argc > 1 && strcmp(argv[1], "__marker") == 0)
         return st_sandbox_marker(argc - 2, argv + 2);
-    if (argc > 1 && strcmp(argv[1], "__probe") == 0)
-        return st_probe(argc - 2, argv + 2);
     st_cli c;
     st_err err;
     if (!st_cli_parse(argc, argv, &c, &err)) {
