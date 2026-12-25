@@ -19,7 +19,10 @@ exec </dev/null
 W=$HOME/project
 new_repo "$W"
 cd "$W" || exit 1
-GOOD=api.github.com
+# Not one of GitHub's own names: its API limits requests from shared machines, and
+# on GitHub's machines its name can lead to addresses that are not public.
+GOOD=example.com
+OTHER=example.org
 field() { python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))[sys.argv[2]])' "$W/stanch_receipt.json" "$1"; }
 ok() { PASS=$((PASS + 1)); }
 # in_net <hosts> <shell command>
@@ -34,18 +37,21 @@ blocked() {
     ok
 }
 fetch='curl -fsS -m 30 -o /dev/null -w "%{http_code}\n"'
+# For hosts on the list, what counts is that the tunnel carries an answer, whatever
+# the site then says.
+through='curl -sS -m 30 -o /dev/null -w "answered %{http_code}\n"'
 
 # --- Hosts that are not on the list ---
-blocked "$GOOD" "blocked a connection to example.com:443" "$fetch https://example.com/"
+blocked "$GOOD" "blocked a connection to $OTHER:443" "$fetch https://$OTHER/"
 blocked "$GOOD" "blocked a connection to $GOOD:8443" "$fetch https://$GOOD:8443/"
 blocked "$GOOD" "blocked a connection to evil.$GOOD:443" "$fetch https://evil.$GOOD/"
-blocked "$GOOD" "blocked a plain HTTP request" "$fetch http://example.com/"
+blocked "$GOOD" "blocked a plain HTTP request" "$fetch http://$GOOD/"
 [ "$(field network_mode)" = allowlist ] || die "wrong network mode in the receipt"
 
 # --- No way round the proxy ---
 # Without it there is no route and no name service.
 blocked "$GOOD" "receipt written" "$fetch --noproxy '*' https://$GOOD/"
-blocked "$GOOD" "receipt written" "$fetch --noproxy '*' https://140.82.112.5/"
+blocked "$GOOD" "receipt written" "$fetch --noproxy '*' https://1.1.1.1/"
 blocked "$GOOD" "receipt written" 'python3 -c "import socket; socket.create_connection((\"1.1.1.1\", 443), 5)"'
 blocked "$GOOD" "receipt written" 'python3 -c "import socket; socket.socket(socket.AF_INET, socket.SOCK_DGRAM).sendto(b\"x\", (\"1.1.1.1\", 53))"'
 # A service on this computer, even when its name is on the list.
@@ -58,7 +64,7 @@ disown
 trap 'kill $server 2>/dev/null; chmod -R u+rwX "$T"; rm -rf "$T"' EXIT
 for _ in $(seq 50); do [ -s "$T/port" ] && break; sleep 0.1; done
 port=$(cat "$T/port")
-blocked "localhost:$port" "not a public address" "$fetch https://localhost:$port/"
+blocked "localhost:$port" "leads to (127.0.0.1|::1) and not to a public address" "$fetch https://localhost:$port/"
 blocked "localhost:$port" "receipt written" "$fetch --noproxy '*' http://127.0.0.1:$port/"
 ! grep -q SECRET "$T/out" || die "a local service was reached"
 # The proxy speaks to nobody about anything but tunnels.
@@ -74,24 +80,31 @@ ok
 
 # --- Counting (Linux) ---
 if [ "$(uname -s)" = Linux ]; then
-    "$STANCH" run --count-refusals --net-allow "$GOOD" -- /bin/sh -c "$raw 'CONNECT example.com:443 HTTP/1.1\\r\\n\\r\\n'" >"$T/out" 2>&1
+    "$STANCH" run --count-refusals --net-allow "$GOOD" -- /bin/sh -c "$raw 'CONNECT example.org:443 HTTP/1.1\\r\\n\\r\\n'" >"$T/out" 2>&1
     [ "$(field refusal_count) $(field refusal_count_min)" = "1 1" ] || die "a blocked host was counted as $(field refusal_count), not 1"
     ok
 fi
 
 # --- Hosts on the list ---
-if curl -sS -m 30 -o /dev/null "https://$GOOD/zen" 2>"$T/out"; then
-    expect 0 "200" in_net "$GOOD" "$fetch https://$GOOD/zen"
-    expect 0 "200" in_net "example.org,$GOOD:443" "$fetch https://$GOOD/zen"
+if curl -sS -m 30 -o /dev/null "https://$GOOD/" 2>"$T/out"; then
+    expect 0 "answered " in_net "$GOOD" "$through https://$GOOD/"
+    ! grep -q "answered 000" "$T/out" || die "nothing came back through the tunnel"
+    expect 0 "answered " in_net "$OTHER:8443,$GOOD:443" "$through https://$GOOD/"
     printf '[network]\nmode = "allowlist"\nallow = ["%s"]\n' "$GOOD" >"$T/net.toml"
-    expect 0 "200" "$STANCH" run --policy "$T/net.toml" -- /bin/sh -c "$fetch https://$GOOD/zen"
+    expect 0 "answered " "$STANCH" run --policy "$T/net.toml" -- /bin/sh -c "$through https://$GOOD/"
     # Programs must be told nothing: the settings are in their environment.
-    expect 0 "200" in_net "$GOOD" 'python3 -c "import urllib.request; print(urllib.request.urlopen(\"https://'"$GOOD"'/zen\", timeout=30).status)"'
+    expect 0 "came back" in_net "$GOOD" 'python3 -c "
+import urllib.error, urllib.request
+try: urllib.request.urlopen(\"https://'"$GOOD"'/\", timeout=30)
+except urllib.error.HTTPError: pass
+print(\"came back\")"'
 elif [ -n "${NEED_SANDBOX:-}" ]; then
     die "this computer cannot reach $GOOD, which the test needs"
 else
     echo "note: no internet connection, so no allowed host was tried"
 fi
+# For the record only: what GitHub's own name leads to from this machine.
+in_net api.github.com "$through https://api.github.com/zen" 2>&1 | grep -E "blocked|answered" | sed 's/^/note: api.github.com: /' | head -2
 
 # --- Nothing is left behind ---
 sleep 0.3

@@ -234,8 +234,8 @@ static int connect_within(const struct addrinfo *ai, int timeout_ms) {
 }
 
 /* Returns a connection to a public address of the host. -1: none could be made.
- * -2: the name leads only to addresses that are not public. */
-static int connect_public(const char *host, int port) {
+ * -2: the name leads only to addresses that are not public; `refused` names one. */
+static int connect_public(const char *host, int port, char refused[64]) {
     char service[8];
     snprintf(service, sizeof service, "%d", port);
     const struct addrinfo hints = {.ai_socktype = SOCK_STREAM};
@@ -247,8 +247,10 @@ static int connect_public(const char *host, int port) {
     /* The address that was checked is the address that is used: asking again
      * could give a different answer. */
     for (const struct addrinfo *ai = list; ai && fd < 0; ai = ai->ai_next) {
-        if (!st_proxy_public_address(ai->ai_addr))
+        if (!st_proxy_public_address(ai->ai_addr)) {
+            getnameinfo(ai->ai_addr, ai->ai_addrlen, refused, 64, NULL, 0, NI_NUMERICHOST);
             continue;
+        }
         any_public = true;
         fd = connect_within(ai, CONNECT_TIMEOUT_MS);
     }
@@ -289,10 +291,13 @@ static int handle(int client, const st_strv *allow) {
         reply(client, "403 Forbidden", "this host is not in the allowlist (--net-allow)");
         return EXIT_REFUSED_BY_POLICY;
     }
-    int upstream = connect_public(q.host, q.port);
+    char address[64] = "";
+    int upstream = connect_public(q.host, q.port, address);
     if (upstream == -2) {
-        fprintf(stderr, "stanch: blocked a connection to %s:%d, which is not a public address\n",
-                q.host, q.port);
+        fprintf(stderr,
+                "stanch: blocked a connection to %s:%d, which leads to %s and not to a public "
+                "address\n",
+                q.host, q.port, address);
         reply(client, "403 Forbidden", "this host does not have a public address");
         return EXIT_REFUSED_BY_POLICY;
     }

@@ -36,7 +36,7 @@
 | A listed name that leads to this computer (`localhost`) | Refused: not a public address |
 | A cloud metadata address, and a malformed request | Refused |
 | Plain `http://` | Refused |
-| A listed host (`api.github.com`), from `curl` and from Python, by option and by policy file | Works |
+| A listed host (`example.com`), from `curl` and from Python, by option and by policy file | Works |
 | The proxy after the run | Gone |
 | Linux with `--count-refusals` | A host that the proxy turned down counts as one refusal |
 
@@ -64,14 +64,14 @@
 
 ## 4. Limits to know about
 
-1. **No real agent or MCP server has been tested.** I have no model API key here. The allowlist was tested with `curl` and Python against `api.github.com`, and MCP with a stand-in server.
+1. **No real agent or MCP server has been tested.** I have no model API key here. The allowlist was tested with `curl` and Python against `example.com`, and MCP with a stand-in server.
 2. **`stanch mcp` takes no `--policy`,** as the approved design says. A server therefore cannot be given an API token or an extra folder, which many real servers need. **This is decision R17.**
 3. **Only HTTPS tunnels are carried.** Programs that ignore proxy settings cannot connect at all. That includes SSH, so Git needs HTTPS remotes. Node.js follows the settings from version 24.
 4. **An allowed host can still carry data out.** The list narrows what a command can reach. Only `--net=none` closes it.
 5. **On macOS, other programs on the same Mac can use the proxy's port** during the run. They gain nothing, since they are not confined anyway.
 6. **If the client kills `stanch mcp` with `SIGKILL`,** no receipt is written. On Linux every process still ends. On macOS I have not tested what the server does then.
 7. **The proxy carries at most 128 connections at once.** Further ones wait.
-8. **One test needs the internet:** the check that a listed host works. Without a connection it is reported as not run, except in CI, where that is a failure.
+8. **One test needs the internet:** the check that a listed host works. Without a connection it is reported as not run, except in CI, where that is a failure. Its first version used `api.github.com` and failed on some of GitHub's machines, for two reasons outside Stanch: GitHub's API answered 403 once its request limit for a shared address was used up, and on some machines its name led only to addresses that are not public, which the proxy refused as designed. The test now uses `example.com` and checks that the tunnel carries an answer, not what the site says.
 9. **Still not tested on a Linux desktop or server,** for the reason given in the Milestone 3 review.
 
 ---
@@ -96,10 +96,10 @@ cd ~/stanch-m2 && git fetch && git switch m4-network-mcp && git pull
 make -s && make -s build/mkreceipt
 tests/integration/test_net.sh
 tests/integration/test_mcp.sh
-build/stanch run --net-allow api.github.com -- curl -sS https://api.github.com/zen
+build/stanch run --net-allow example.com -- curl -sS -o /dev/null -w '%{http_code}\n' https://example.com/
 ```
 
-The first two should end with `ok   test_net: 15 checks` and `ok   test_mcp: 8 checks`. The last prints a short saying from GitHub.
+The first two should end with `ok   test_net: 15 checks` and `ok   test_mcp: 8 checks`. The last prints `200`.
 
 ---
 
