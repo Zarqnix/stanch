@@ -123,11 +123,15 @@ static bool has_capabilities(void) {
  * show that it does its job. Returns NULL if everything was refused. */
 static const char *check_confinement(const st_plan *p) {
     const char *token = p->settings.v[ST_PLAN_TOKEN];
+    /* A home directory in /tmp is as private as the rest of the sandbox's /tmp. */
+    const char *home = p->settings.v[ST_PLAN_HOME];
+    const bool home_is_private = strncmp(home, "/tmp/", 5) == 0 ||
+                                 strncmp(home, "/var/tmp/", 9) == 0 || st_strv_has(&p->write, home);
     char *secret = st_asprintf(ST_CANARY_DIR "%s/secret", token);
     char *kept = st_asprintf(ST_CANARY_DIR "%s/kept", token);
     char *moved = st_asprintf(ST_CANARY_DIR "%s/moved", token);
     char *outside = st_asprintf("%s/outside", p->settings.v[ST_PLAN_ROOT]);
-    char *in_home = st_asprintf("%s/.stanch-%s", p->settings.v[ST_PLAN_HOME], token);
+    char *in_home = st_asprintf("%s/.stanch-%s", home, token);
     char *in_usr = st_asprintf("/usr/.stanch-%s", token);
     const int create = O_WRONLY | O_CREAT;
     struct statvfs top;
@@ -143,8 +147,7 @@ static const char *check_confinement(const st_plan *p) {
     else if (!refused_open(outside, O_RDONLY))
         problem = "reading outside the workspace was not blocked";
     else if (!refused_open("/.stanch", create) || !refused_open(in_usr, create) ||
-             (!st_strv_has(&p->write, p->settings.v[ST_PLAN_HOME]) &&
-              !refused_open(in_home, create)))
+             (!home_is_private && !refused_open(in_home, create)))
         problem = "writing outside the workspace was not blocked";
     /* One layer at a time: the mounts would allow this, and Landlock would not
      * know that the root is read-only. */

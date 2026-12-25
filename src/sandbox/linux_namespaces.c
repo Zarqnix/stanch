@@ -194,33 +194,41 @@ static bool shield(int root, char kind, const char *path, const char *const blan
     return attach(tree, target);
 }
 
+/* The mount that a path belongs to, or 0. */
+static uint64_t mount_of(int root, const char *path) {
+    struct statx sx;
+    int fd = open_path(root, relative(path));
+    bool ok = fd >= 0 && statx(fd, "", AT_EMPTY_PATH, STATX_MNT_ID, &sx) == 0 &&
+              (sx.stx_mask & STATX_MNT_ID);
+    if (fd >= 0)
+        close(fd);
+    return ok ? sx.stx_mnt_id : 0;
+}
+
+/* True if whatever is created at `path` disappears after the run. */
+static bool is_private(int root, const char *path) {
+    char *parent = st_strdup(path);
+    uint64_t id = 0;
+    for (char *slash; !id && (slash = strrchr(parent, '/')) != NULL;) {
+        *slash = '\0';
+        id = mount_of(root, parent); /* the nearest directory that exists */
+    }
+    free(parent);
+    return id != 0 && (id == mount_of(root, "/") || id == mount_of(root, "/tmp") ||
+                       id == mount_of(root, "/var/tmp"));
+}
+
 /* A directory that exists is covered. Otherwise a locked one takes its place, but
- * only in the new root itself and never in a directory shared with the host. */
+ * never in a directory that is shared with the host. */
 static bool hide(int root, const char *path, const char *const blank[2]) {
-    int target = open_path(root, relative(path));
-    if (target >= 0) {
-        close(target);
+    int fd = open_path(root, relative(path));
+    if (fd >= 0) {
+        close(fd);
         return shield(root, 's', path, blank);
     }
-    char *parent = st_strdup(path), *slash = strrchr(parent, '/');
-    struct stat top, sb;
-    bool ours = false;
-    *slash = '\0';
-    while (parent[0]) { /* the nearest directory that exists */
-        int fd = open_path(root, relative(parent));
-        if (fd >= 0) {
-            ours = fstat(root, &top) == 0 && fstat(fd, &sb) == 0 && top.st_dev == sb.st_dev;
-            close(fd);
-            break;
-        }
-        slash = strrchr(parent, '/');
-        *slash = '\0';
-    }
-    ours = ours || !parent[0];
-    free(parent);
-    if (!ours)
+    if (!is_private(root, path))
         return true;
-    int fd = make_point(root, path, true);
+    fd = make_point(root, path, true);
     bool ok = fd >= 0 && fchmodat(root, relative(path), 0, 0) == 0;
     if (fd >= 0)
         close(fd);
