@@ -1,4 +1,0 @@
-# The release of Stanch that this action runs, and the SHA-256 of each archive.
-# install.sh refuses anything else. Changed only by a reviewed pull request.
-# No release exists yet, so nothing is pinned.
-version none

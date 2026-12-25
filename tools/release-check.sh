@@ -15,9 +15,15 @@ refs/tags/*)
     case $version in *dev*) echo "version $version is not for release" >&2; exit 1 ;; esac
     grep -q "^## ${version//./\\.} " CHANGELOG.md || { echo "CHANGELOG.md has no entry for $version" >&2; exit 1; }
     ! grep -q "^## ${version//./\\.} (not released)" CHANGELOG.md || { echo "CHANGELOG.md still says \"not released\"" >&2; exit 1; }
+    # A signed tag, by a key that GitHub knows to belong to the person who made it.
+    read -r kind object < <(gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$GITHUB_REF_NAME" --jq '.object.type + " " + .object.sha')
+    verified=no
+    [ "$kind" != tag ] || verified=$(gh api "repos/$GITHUB_REPOSITORY/git/tags/$object" --jq '.verification.verified')
+    [ "$verified" = true ] || { echo "the tag is not signed with a key that GitHub can verify" >&2; exit 1; }
+    commit=$(git rev-parse "HEAD^{commit}") # not GITHUB_SHA, which could name the tag
     git fetch -q origin main
-    git merge-base --is-ancestor "$GITHUB_SHA" FETCH_HEAD || { echo "the tagged commit is not on main" >&2; exit 1; }
-    result=$(gh api "repos/$GITHUB_REPOSITORY/commits/$GITHUB_SHA/check-runs?check_name=ci-ok" \
+    git merge-base --is-ancestor "$commit" FETCH_HEAD || { echo "the tagged commit is not on main" >&2; exit 1; }
+    result=$(gh api "repos/$GITHUB_REPOSITORY/commits/$commit/check-runs?check_name=ci-ok" \
         --jq '[.check_runs[] | select(.status == "completed")] | sort_by(.completed_at) | last | .conclusion')
     [ "$result" = success ] || { echo "ci-ok has not passed on this commit (it says: ${result:-nothing})" >&2; exit 1; }
     # GitHub creates a missing environment by itself, with nobody to ask. Without

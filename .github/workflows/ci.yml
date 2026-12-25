@@ -234,7 +234,7 @@ jobs:
       - run: tests/interop/cross_verify.sh receipts 4
 
   # What a release is made of: the archive, which must come out the same from two
-  # different folders, and the merge-gate action's scripts.
+  # different folders.
   packaging:
     runs-on: ubuntu-24.04
     timeout-minutes: 15
@@ -249,9 +249,6 @@ jobs:
           (cd "$RUNNER_TEMP/elsewhere" && rm -rf build dist && SOURCE_DATE_EPOCH=$(git log -1 --format=%ct) make dist)
           cmp dist/*.tar.gz "$RUNNER_TEMP"/elsewhere/dist/*.tar.gz
           tools/make-sbom.py 0.0.0 dist/*.tar.gz | python3 -c 'import json, sys; json.load(sys.stdin)'
-      - run: |
-          make -j4 build/stanch build/mkreceipt
-          packaging/stanch-action/tests/run.sh build/stanch build/mkreceipt
 
   # A skipped or cancelled job counts as a failure.
   ci-ok:

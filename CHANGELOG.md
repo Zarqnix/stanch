@@ -2,9 +2,9 @@
 
 Stanch uses [semantic versioning](https://semver.org). Before 1.0, any release can change behaviour.
 
-## 0.1.0 (not released)
+## 0.1.0-rc.1 (2026-12-25)
 
-The first version.
+A pre-release, to try the release process itself. Use it for testing only.
 
 - **`stanch run`** confines a command to its workspace and signs a receipt of the run.
   - macOS: Seatbelt.

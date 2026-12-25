@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| Status | **Milestone 0 approved on 2026-12-24**, including D1–D12. Milestone 1 approved the same day: see [docs/milestone-1-review.md](docs/milestone-1-review.md). Milestone 2 approved the same day: see [docs/milestone-2-review.md](docs/milestone-2-review.md). Milestone 3 approved on 2026-12-25: see [docs/milestone-3-review.md](docs/milestone-3-review.md). Milestone 4 approved the same day: see [docs/milestone-4-review.md](docs/milestone-4-review.md). Milestone 5 is in review: see [docs/milestone-5-review.md](docs/milestone-5-review.md) |
+| Status | **Milestone 0 approved on 2026-12-24**, including D1–D12. Milestone 1 approved the same day: see [docs/milestone-1-review.md](docs/milestone-1-review.md). Milestone 2 approved the same day: see [docs/milestone-2-review.md](docs/milestone-2-review.md). Milestone 3 approved on 2026-12-25: see [docs/milestone-3-review.md](docs/milestone-3-review.md). Milestone 4 approved the same day: see [docs/milestone-4-review.md](docs/milestone-4-review.md). Milestone 5 approved the same day, up to a first pre-release: see [docs/milestone-5-review.md](docs/milestone-5-review.md) |
 | Date | 2026-12-24 |
 | Owner | Zarqnix Private Limited |
 
@@ -146,7 +146,6 @@ stanch/
 ├── packaging/
 │   ├── apparmor/stanch           M3
 │   ├── install.sh                M5  Goes into each release archive
-│   ├── stanch-action/            M5  Files for the merge-gate action's repository
 │   └── homebrew/stanch.rb        M5  Formula for the tap's repository
 ├── tests/
 │   ├── unit/  fuzz/              M1
@@ -658,11 +657,11 @@ OpenSSF Scorecard is not used: the repository allows only actions made by GitHub
 
 ### 9.5 Release pipeline
 
-A release starts from a `vX.Y.Z` tag, created only after your approval. The workflow is `.github/workflows/release.yml`.
+A release starts from a signed `vX.Y.Z` tag, created only after your approval. The workflow is `.github/workflows/release.yml`.
 
 ```text
 tag
-  └─► check: tag matches version and changelog; commit is on main; ci-ok passed;
+  └─► check: tag is signed, and matches version and changelog; commit is on main; ci-ok passed;
   │          the "release" environment has a required reviewer
         └─► build: 4 archives (Linux and macOS, x86_64 and arm64), each built twice
               └─► compare: the two builds; Linux archives must be identical
@@ -684,18 +683,20 @@ tag
 - **Pre-releases** (`v0.x.y-rc.N`) use the same pipeline and are published as pre-releases.
 - **The action and the Homebrew formula are updated by hand,** through reviewed pull requests, with the hashes that the release prints. Doing it from the workflow would need a stored credential for the other repositories, which section 9.4 rules out.
 
-**Not set up yet,** because each needs your approval: the `release` environment with a required reviewer, a rule that protects `v*` tags, and who signs tags.
+**Tags are signed,** and the workflow refuses one that GitHub cannot verify. A rule on the repository keeps anyone, administrators included, from moving or deleting a `v*` tag. A release that fails therefore uses up its version number.
+
+**Approval.** Publishing waits in the `release` environment for its required reviewer. The reviewer uses the same GitHub account that creates tags, so this is a deliberate pause and not a check by a second person.
 
 ### 9.6 Merge gate: `stanch-action`
 
-The files are in `packaging/stanch-action/` until the repository exists.
+The action has a repository of its own: [Zarqnix/stanch-action](https://github.com/Zarqnix/stanch-action).
 
 - A composite action. `install.sh` downloads the release pinned in `release.txt` and checks its SHA-256 **before** unpacking or running it. `verify.sh` runs `stanch verify` and writes the job summary.
 - A key must be pinned: with no `allowed-key-ids`, the action fails.
 - Receipt values come from an untrusted pull request. They reach the scripts as data, never as part of a command, and are escaped before display.
 - The example uses `on: pull_request`, `permissions: contents: read`, full Git history, and the pull request's head commit instead of GitHub's temporary merge commit.
 - **The receipt travels in the pull request** as a committed `stanch_receipt.json`, which is why the diff hash excludes it.
-- Its tests cover a valid receipt, a tampered one, a missing one, an unpinned key, a key that is not allowed, a wrong download hash, a change after the run, and markup or shell text in receipt fields. They run in this repository's CI, against a Stanch built from the same commit.
+- Its tests cover a valid receipt, a tampered one, a missing one, an unpinned key, a key that is not allowed, a wrong download hash, a change after the run, and markup or shell text in receipt fields. They run in the action's own CI, against a Stanch built from a fixed commit of this repository. Another test confirms that the action fails while it pins no release.
 
 ### 9.7 Homebrew: `homebrew-tap`
 

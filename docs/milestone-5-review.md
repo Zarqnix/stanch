@@ -2,10 +2,10 @@
 
 | | |
 |---|---|
-| Status | **Ready for your review.** Everything that needs no outside action is built. The rest waits for your approval |
+| Status | **Approved on 2026-12-25** (R21 to R25), up to a first pre-release. See section 6 |
 | Date | 2026-12-25 |
 | Branch | [`m5-release`](https://github.com/Zarqnix/stanch/tree/m5-release), not merged into `main` |
-| Outside actions so far | **None.** No new repository, no tag, no release |
+| Outside actions when this was written | **None.** Section 6 lists what was approved afterwards |
 | Design | [DESIGN.md](../DESIGN.md), section 9 |
 | CI | [Runs for this branch](https://github.com/Zarqnix/stanch/actions?query=branch%3Am5-release). I ask for approval only when every job has passed on its last commit |
 
@@ -68,12 +68,14 @@ The nightly workflow also tries the newest systems. This was its first run.
 
 ---
 
-## 6. Decisions for you
+## 6. Decisions
 
-| ID | Decision | My recommendation |
+| ID | Decision | Result |
 |---|---|---|
-| **R21** | Approve this preparation, and move `main` forward to this branch once `ci-ok` is green | Approve |
-| **R22** | Create two **public** repositories, `Zarqnix/stanch-action` and `Zarqnix/homebrew-tap`, and put the prepared files there | Approve `stanch-action` now. `homebrew-tap` is of no use before the first release, so it can wait for R24 |
-| **R23** | Set up the approval gate: a "release" environment with a required reviewer, and a rule that nobody can move or delete `v*` tags | Approve, and **name the GitHub account that approves releases.** I work through `zarqnix-admin`. If that account is also the approver, only my promise separates me from publishing. An account that I have no access to is a real gate |
-| **R24** | Publish a first pre-release, `v0.1.0-rc.1`, after R21 and R23 | Approve as a trial. You would still have to approve the publishing step on GitHub. If it goes well, I will ask separately about `v0.1.0` |
-| **R25** | Should `--count-refusals` also count look-ups? | No. Keep it documented as a limit. The count is for information, and the cost would more than double |
+| **R21** | Approve this preparation, and move `main` forward | Approved. `main` moved to `6db9697` |
+| **R22** | Create `Zarqnix/stanch-action` and `Zarqnix/homebrew-tap` | [`stanch-action`](https://github.com/Zarqnix/stanch-action) created. `homebrew-tap` waits until `v0.1.0` |
+| **R23** | Set up the approval gate and protect `v*` tags | Done. The required reviewer is `zarqnix-admin`. Nobody can move or delete a `v*` tag |
+| **R24** | Publish a first pre-release, `v0.1.0-rc.1` | Approved, as a trial of signing, attesting and publishing |
+| **R25** | Should `--count-refusals` also count look-ups? | No. It stays a documented limit |
+
+**A note on R23.** I had recommended an approver whose account I cannot use. The reviewer is the account that I also work through, so the approval is a deliberate pause. It relies on me leaving that step to you.

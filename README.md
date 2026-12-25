@@ -2,7 +2,7 @@
 
 Stanch runs AI coding agents inside an operating-system sandbox, and signs a receipt of each run that CI can check offline.
 
-> **Early development, with no release yet.** `stanch run` and `stanch mcp` work on macOS and Linux. No AI agent has been tested inside yet.
+> **Early development. There is no stable release yet, only pre-releases for testing.** `stanch run` and `stanch mcp` work on macOS and Linux. No AI agent has been tested inside yet.
 
 ## Status
 
@@ -12,7 +12,8 @@ Stanch runs AI coding agents inside an operating-system sandbox, and signs a rec
 | Sandbox: macOS Seatbelt | Passes its tests on macOS 15 (Intel, Apple silicon) and macOS 27 (Apple silicon) |
 | Sandbox: Linux namespaces, Landlock and seccomp | Passes its tests on GitHub's Ubuntu 22.04 and 24.04 machines (x86_64, arm64) |
 | Host allowlist (`--net-allow`) and `stanch mcp` | Pass their tests on the same systems as the sandboxes |
-| Releases, GitHub Action and Homebrew | Prepared and rehearsed. Nothing is published yet |
+| Releases and Homebrew | Pre-releases only. The Homebrew formula follows with 0.1.0 |
+| [Merge-gate action](https://github.com/Zarqnix/stanch-action) | Published, but refuses to run until it pins a stable release |
 
 **No AI agent has been tested yet**, including Claude Code, Codex, OpenCode and Gemini CLI. The Linux sandbox has not been tested on a desktop or server installation. Other macOS versions, other Linux distributions and WSL2 are untested too.
 
