@@ -69,7 +69,8 @@ jobs:
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: ${{ matrix.round }}-${{ matrix.name }}
-          path: dist/*.tar.gz
+          # Exactly the archive that this job built, and nothing else.
+          path: dist/stanch-${{ needs.check.outputs.version }}-${{ matrix.name }}.tar.gz
           if-no-files-found: error
 
   # The two builds must agree. From here on, only the first is used, unchanged.
