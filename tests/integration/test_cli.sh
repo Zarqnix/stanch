@@ -7,21 +7,19 @@ expect 0 "usage:" "$STANCH" --help
 expect 64 "no subcommand" "$STANCH"
 expect 64 "unknown option" "$STANCH" run --bogus -- true
 
-# Where there is no sandbox, or not for this option, nothing may ever run.
-refused=("run --net-allow=a.example" "mcp")
-if ! has_sandbox; then
-    expect 71 "refused" "$STANCH" selfcheck
-    refused+=("run" "run --net=none" "run --net=allow")
-fi
+# Where there is no sandbox, nothing may ever run.
 new_repo "$T/w"
 cd "$T/w"
-for cmd in "${refused[@]}"; do
-    # shellcheck disable=SC2086
-    expect 71 "stanch: refused:" "$STANCH" $cmd -- touch "$T/ran"
-    [ ! -e "$T/ran" ] || die "the command was run"
-done
-[ ! -e stanch_receipt.json ] || die "a refused run wrote a receipt"
-[ "${#refused[@]}" = 2 ] || [ ! -e "$HOME/.config/stanch" ] || die "a refused run created a key"
+if ! has_sandbox; then
+    expect 71 "refused" "$STANCH" selfcheck
+    for cmd in "run" "run --net=none" "run --net=allow" "run --net-allow=a.example" "mcp"; do
+        # shellcheck disable=SC2086
+        expect 71 "stanch: refused:" "$STANCH" $cmd -- touch "$T/ran"
+        [ ! -e "$T/ran" ] || die "the command was run"
+    done
+    [ ! -e stanch_receipt.json ] || die "a refused run wrote a receipt"
+    [ ! -e "$HOME/.config/stanch" ] || die "a refused run created a key"
+fi
 
 # Problems with the request are reported before the containment check.
 printf '[network]\nmode = "open"\n' >"$T/bad.toml"

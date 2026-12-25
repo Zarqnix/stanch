@@ -125,6 +125,16 @@ bool st_landlock_plan(const st_plan *p, st_step *step) {
     return finish(&r, ok, step);
 }
 
+bool st_landlock_readonly(const char *const *read, st_step *step) {
+    ruleset r;
+    if (!begin(&r, false, step))
+        return false;
+    bool ok = allow(&r, "/dev/null", FS_READ_FILE | FS_WRITE_FILE, step);
+    for (; ok && *read; read++)
+        ok = allow(&r, *read, READ, step);
+    return finish(&r, ok, step);
+}
+
 bool st_landlock_git(const char *const *write, st_step *step) {
     ruleset r;
     if (!begin(&r, true, step))

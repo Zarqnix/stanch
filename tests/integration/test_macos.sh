@@ -178,8 +178,6 @@ denied "/usr/bin/python3 -c 'import socket; socket.create_server((\"127.0.0.1\",
 expect 0 "hello" "$STANCH" run --net=allow -- /bin/sh -c "$connect"
 [ "$(field network_mode)" = allow ] || die "wrong network mode"
 denied 'python3 -c "import socket; s=socket.socket(socket.AF_INET, socket.SOCK_DGRAM); s.sendto(b\"x\", (\"8.8.8.8\", 53))"'
-expect 71 "stanch: refused:" "$STANCH" run --net-allow=example.com -- true
-expect 71 "stanch: refused:" "$STANCH" mcp -- true
 
 # --- Acting through other programs ---
 blocked "launchctl submit -l stanch.test -- /usr/bin/touch '$T/launched'"

@@ -3,6 +3,7 @@
 #include "macos_log.h"
 #include "sandbox.h"
 #include "seatbelt_profile.h"
+#include "src/net/proxy.h"
 #include "src/supervise.h"
 
 #include <arpa/inet.h>
@@ -400,6 +401,9 @@ bool st_sandbox_run(const st_sandbox_spec *spec, st_sandbox_result *out, st_err 
     bool started = false, ended = false;
     st_supervisor *sup = NULL;
     pid_t pid = -1;
+    const bool proxied = spec->policy->net == ST_NET_ALLOWLIST;
+    st_proxy proxy = {.pid = -1, .report = -1};
+    int proxy_port = 0, listener = -1;
     char *key_dir = resolve(spec->key_dir), *self = self_path();
     const time_t began = time(NULL);
 
@@ -409,6 +413,10 @@ bool st_sandbox_run(const st_sandbox_spec *spec, st_sandbox_result *out, st_err 
     }
     if (!dirs_make(&d, spec->git_config, err))
         goto out;
+    if (proxied && (listener = st_proxy_listen(&proxy_port)) < 0) {
+        st_err_set(err, "cannot open a port for the proxy: %s", strerror(errno));
+        goto out;
+    }
     resolve_all(&spec->policy->read, &read);
     resolve_all(&spec->policy->write, &write_);
     for (int fd = 0; fd < 3; fd++) {
@@ -431,9 +439,26 @@ bool st_sandbox_run(const st_sandbox_spec *spec, st_sandbox_result *out, st_err 
                                .private_tmp = d.tmp,
                                .self = self,
                                .tty = tty,
-                               .streams = &streams};
+                               .streams = &streams,
+                               .proxy_port = proxy_port};
     st_profile_command(&p, &rules, &params);
     build_env(spec, d.tmp, &env);
+    if (proxied) {
+        /* The proxy gets rules of its own: the network, but none of the user's
+         * secrets and nothing to write. */
+        st_buf proxy_rules = {0};
+        st_strv proxy_params = {0}, prefix = {0};
+        st_proxy_env(&env, proxy_port);
+        st_profile_proxy(spec->home, key_dir, &proxy_rules, &proxy_params);
+        sandbox_argv(&prefix, &proxy_rules, &proxy_params);
+        bool ok = st_proxy_start(&proxy, self, &prefix, listener, &spec->policy->net_allow, err);
+        listener = -1;
+        st_strv_free(&prefix);
+        st_strv_free(&proxy_params);
+        st_buf_free(&proxy_rules);
+        if (!ok)
+            goto out;
+    }
     if (pipe(st) != 0 || pipe(go) != 0) {
         st_err_set(err, "cannot create a pipe: %s", strerror(errno));
         goto out;
@@ -450,7 +475,7 @@ bool st_sandbox_run(const st_sandbox_spec *spec, st_sandbox_result *out, st_err 
                                  fd_go,
                                  d.root,
                                  d.token,
-                                 spec->policy->net == ST_NET_NONE ? "1" : "0"};
+                                 spec->policy->net != ST_NET_ALLOW ? "1" : "0"};
     for (size_t i = 0; i < sizeof enter / sizeof *enter; i++)
         st_strv_add(&argv, enter[i]);
     for (char *const *a = spec->command; *a; a++)
@@ -515,9 +540,16 @@ bool st_sandbox_run(const st_sandbox_spec *spec, st_sandbox_result *out, st_err 
     w.live = NULL;
     st_saved_log_read(&filter, began, &saved);
     out->refusal_count_min = st_refusal_minimum(&live, &saved);
+    /* Connections that the proxy turned down are refusals as well. */
+    const int64_t blocked = st_proxy_stop(&proxy);
+    if (out->refusal_count_min >= 0 && blocked > 0)
+        out->refusal_count_min += blocked;
 out:
     if (w.live)
         st_live_log_stop(w.live);
+    st_proxy_stop(&proxy);
+    if (listener >= 0)
+        close(listener);
     if (sup)
         st_supervise_end(sup);
     const int fds[] = {st[0], st[1], go[0], go[1], w.status_fd};
@@ -553,6 +585,11 @@ bool st_sandbox_for_git(const char *common_dir, const char *tmp, const char *key
     st_strv_free(&params);
     st_buf_free(&rules);
     return true;
+}
+
+bool st_sandbox_confine_proxy(st_err *err) {
+    (void)err;
+    return true; /* it was started under st_profile_proxy() */
 }
 
 int st_sandbox_internal(int argc, char **argv) {

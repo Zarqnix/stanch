@@ -78,6 +78,13 @@ bool st_landlock_plan(const st_plan *p, st_step *step);
 /* Reading anywhere, writing only beneath `write`. */
 bool st_landlock_git(const char *const *write, st_step *step);
 
+/* Reading beneath `read` only, and writing nowhere. */
+bool st_landlock_readonly(const char *const *read, st_step *step);
+
+/* Passing an open file from one process to another, over a socket. */
+bool st_fd_send(int sock, int fd);
+int st_fd_take(int sock); /* -1: none came */
+
 /* ---- seccomp ---- */
 
 typedef enum {

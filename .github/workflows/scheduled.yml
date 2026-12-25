@@ -24,7 +24,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        target: [json, toml, receipt, refusals, plan]
+        target: [json, toml, receipt, refusals, plan, proxy]
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     steps:

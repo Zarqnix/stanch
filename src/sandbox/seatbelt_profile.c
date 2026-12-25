@@ -171,7 +171,15 @@ static void add_line(st_buf *b, const char *before, const char *middle, const ch
     st_buf_str(b, after);
 }
 
-static void add_network(st_buf *b, st_net_mode net) {
+static void add_network(st_buf *b, st_net_mode net, int proxy_port) {
+    if (net == ST_NET_ALLOWLIST) {
+        /* Only Stanch's proxy, which decides about hosts. Not even name look-ups. */
+        char *rule = st_asprintf("(allow system-socket)\n"
+                                 "(allow network-outbound (remote tcp \"localhost:%d\"))\n",
+                                 proxy_port);
+        st_buf_str(b, rule);
+        free(rule);
+    }
     if (net != ST_NET_ALLOW)
         return; /* denied by default */
     st_buf_str(b, "(allow system-socket)\n"
@@ -189,7 +197,7 @@ void st_profile_command(const st_profile_spec *s, st_buf *b, st_strv *params) {
     char *msg = st_asprintf("(with message \"%s\")", s->tag);
     add_line(b, "(version 1)\n(deny default ", msg, ")\n");
     st_buf_str(b, system_rules);
-    add_network(b, s->policy->net);
+    add_network(b, s->policy->net, s->proxy_port);
 
     static const char read_ops[] = "file-read* file-map-executable process-exec";
     static const char write_ops[] =
@@ -295,6 +303,22 @@ void st_profile_git(const char *tag, const char *common_dir, const char *tmp, co
                "(deny file-read* file-write* file-link (subpath (param \"KEYS\")))\n");
     st_buf_str(b, quiet_rules);
     free(lfs);
+}
+
+void st_profile_proxy(const char *home, const char *key_dir, st_buf *b, st_strv *params) {
+    add_param(params, "KEYS", key_dir);
+    st_buf_str(b, "(version 1)\n(allow default)\n"
+                  "(deny file-write*)\n(allow file-write* (literal \"/dev/null\"))\n"
+                  "(deny file-read* (subpath (param \"KEYS\"))");
+    for (size_t i = 0; i < sizeof home_secrets / sizeof *home_secrets; i++) {
+        char *name = st_asprintf("H%zu", i), *path = st_asprintf("%s/%s", home, home_secrets[i]);
+        add_line(b, " (subpath (param \"", name, "\"))");
+        add_param(params, name, path);
+        free(path);
+        free(name);
+    }
+    st_buf_str(b, ")\n");
+    st_buf_str(b, quiet_rules);
 }
 
 void st_profile_marker(const char *tag, const char *markers, st_buf *b, st_strv *params) {

@@ -37,5 +37,6 @@ void test_cli(void);
 void test_sandbox(void);
 void test_protect(void);
 void test_linux(void);
+void test_proxy(void);
 
 #endif

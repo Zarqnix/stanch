@@ -1,5 +1,6 @@
 /* SPDX-License-Identifier: Apache-2.0 */
 #include "sandbox/sandbox.h"
+#include "src/net/proxy.h"
 #include "stanch/cli.h"
 
 #include <stdio.h>
@@ -18,6 +19,8 @@ static int version(void) {
 }
 
 int main(int argc, char **argv) {
+    if (argc > 1 && strcmp(argv[1], "__proxy") == 0)
+        return st_proxy_main(argc - 2, argv + 2);
     if (argc > 1 && strncmp(argv[1], "__", 2) == 0)
         return st_sandbox_internal(argc - 1, argv + 1);
     st_cli c;

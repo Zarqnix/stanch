@@ -21,10 +21,13 @@ typedef struct {
     const char *self;       /* the stanch executable */
     const char *tty;        /* NULL when there is no terminal */
     const st_strv *streams; /* files that are the command's input or output */
+    int proxy_port;         /* with a host allowlist: the only reachable port */
 } st_profile_spec;
 
 /* `params` receives "-D", "NAME=value" pairs for sandbox-exec. Paths only ever
  * travel this way, so nothing in a path can change the rules. */
+/* For the allowlist proxy: the network and nothing to write, nor any secrets. */
+void st_profile_proxy(const char *home, const char *key_dir, st_buf *rules, st_strv *params);
 void st_profile_command(const st_profile_spec *s, st_buf *rules, st_strv *params);
 /* For Stanch's own Git commands after a run: no network, and writes only to
  * `tmp` and to Git LFS's store. */

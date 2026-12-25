@@ -204,6 +204,20 @@ static void test_profile(void) {
     CHECK(rules.len > default_len);
     st_strv_free(&params);
     st_buf_free(&rules);
+    /* With an allowlist, one local port and nothing else. */
+    policy.net = ST_NET_ALLOWLIST;
+    st_profile_spec with_proxy = s;
+    with_proxy.proxy_port = 49152;
+    st_profile_command(&with_proxy, &rules, &params);
+    CHECK(strstr(rules.p, "(allow network-outbound (remote tcp \"localhost:49152\"))") != NULL);
+    CHECK(strstr(rules.p, "(remote ip)") == NULL && strstr(rules.p, "mDNSResponder") == NULL);
+    st_strv_free(&params);
+    st_buf_free(&rules);
+    st_profile_proxy("/home/u", "/home/u/keys", &rules, &params);
+    CHECK(strstr(rules.p, "(deny file-write*)") != NULL && strstr(rules.p, "/home/u") == NULL);
+    CHECK(st_strv_has(&params, "KEYS=/home/u/keys") && st_strv_has(&params, "H3=/home/u/.ssh"));
+    st_strv_free(&params);
+    st_buf_free(&rules);
     policy.workspace_writable = false;
     st_profile_command(&s, &rules, &params);
     CHECK(strstr(rules.p, "file-write* file-link file-map-executable process-exec (subpath (param "

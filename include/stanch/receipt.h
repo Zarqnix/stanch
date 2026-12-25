@@ -55,6 +55,9 @@ void st_receipt_free(st_receipt *r);
 bool st_receipt_archive(const char *workspace, const st_buf *bytes, st_err *err);
 /* Writes the receipt and its archive copy into the workspace. */
 bool st_receipt_store(const char *workspace, const st_buf *bytes, st_err *err);
+/* For MCP servers, of which several can run at once: a file of its own in
+ * .stanch/mcp. `name` receives its path within the workspace. */
+bool st_receipt_store_mcp(const char *workspace, const st_buf *bytes, char **name, st_err *err);
 
 /* --- chain.c --- */
 

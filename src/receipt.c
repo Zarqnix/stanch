@@ -398,6 +398,38 @@ static bool store(const char *workspace, const st_buf *bytes, bool current, st_e
     return ok;
 }
 
+bool st_receipt_store_mcp(const char *workspace, const st_buf *bytes, char **name, st_err *err) {
+    int ws = open(workspace, O_RDONLY | O_DIRECTORY | O_CLOEXEC);
+    int dot = ws < 0 ? -1 : open_subdir(ws, ".stanch");
+    int mcp = dot < 0 ? -1 : open_subdir(dot, "mcp");
+    bool ok = mcp >= 0;
+    *name = NULL;
+    if (!ok) {
+        st_err_set(err, "cannot open %s/.stanch/mcp: %s", workspace, strerror(errno));
+    } else {
+        uint8_t rnd[4];
+        char hex[9], when[32];
+        const time_t now = time(NULL);
+        struct tm utc;
+        st_random(rnd, sizeof rnd);
+        st_hex(rnd, sizeof rnd, hex);
+        gmtime_r(&now, &utc);
+        strftime(when, sizeof when, "%Y%m%dT%H%M%SZ", &utc);
+        char *file = st_asprintf("%s-%s.json", when, hex);
+        ok = st_write_atomic(mcp, file, bytes->p, bytes->len, 0644, err);
+        if (ok)
+            *name = st_asprintf(".stanch/mcp/%s", file);
+        free(file);
+    }
+    if (mcp >= 0)
+        close(mcp);
+    if (dot >= 0)
+        close(dot);
+    if (ws >= 0)
+        close(ws);
+    return ok;
+}
+
 bool st_receipt_archive(const char *workspace, const st_buf *bytes, st_err *err) {
     return store(workspace, bytes, false, err);
 }

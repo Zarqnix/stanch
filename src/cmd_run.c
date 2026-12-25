@@ -193,9 +193,20 @@ static int run_and_sign(const run_context *x) {
                                  .git_diff_sha256 = have_diff ? diff : NULL,
                                  .previous_receipt_hash = x->cli->chain ? prev_hash : NULL};
     if ((x->cli->chain && !st_receipt_archive(x->ws, &prev, &err)) ||
-        !st_receipt_sign(&in, key, &out, &err) || !st_receipt_store(x->ws, &out, &err))
+        !st_receipt_sign(&in, key, &out, &err))
         goto no_receipt;
-    fprintf(stderr, "stanch: receipt written to %s/" ST_RECEIPT_FILE "\n", x->ws);
+    if (x->cli->cmd == ST_CMD_MCP) {
+        /* Several servers can run in one workspace, so each gets its own file. */
+        char *name = NULL;
+        if (!st_receipt_store_mcp(x->ws, &out, &name, &err))
+            goto no_receipt;
+        fprintf(stderr, "stanch: receipt written to %s/%s\n", x->ws, name);
+        free(name);
+    } else if (!st_receipt_store(x->ws, &out, &err)) {
+        goto no_receipt;
+    } else {
+        fprintf(stderr, "stanch: receipt written to %s/" ST_RECEIPT_FILE "\n", x->ws);
+    }
     code = result.exit_code;
     goto out;
 
@@ -228,14 +239,7 @@ int st_cmd_run(const st_cli *c) {
     } else if (load_policy(c, home, &policy, &err) &&
                (!c->chain || check_previous(c->chain, &err)) && st_git_inspect(".", &git, &err) &&
                (ws = find_workspace(&git, home, key_dir, &err)) != NULL) {
-        bool ready = st_sandbox_probe(&err);
-        if (ready && (c->cmd == ST_CMD_MCP || policy.net == ST_NET_ALLOWLIST)) {
-            st_err_set(&err, "%s is not available in this version",
-                       c->cmd == ST_CMD_MCP ? "stanch mcp"
-                                            : "limiting the network to chosen hosts");
-            ready = false;
-        }
-        if (ready) {
+        if (st_sandbox_probe(&err)) {
             const run_context x = {.cli = c,
                                    .policy = &policy,
                                    .ws = ws,

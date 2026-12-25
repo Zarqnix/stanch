@@ -314,8 +314,6 @@ denied "python3 -c 'import socket; socket.socket(socket.AF_VSOCK)'"
 expect 0 "hello" "$STANCH" run --net=allow -- /bin/sh -c "$connect"
 [ "$(field network_mode)" = allow ] || die "wrong network mode"
 expect 0 "receipt written" "$STANCH" run --net=allow -- cat /etc/resolv.conf
-expect 71 "stanch: refused:" "$STANCH" run --net-allow=example.com -- true
-expect 71 "stanch: refused:" "$STANCH" mcp -- true
 
 # --- Namespaces, privileges and other processes ---
 denied 'unshare -Ur true'

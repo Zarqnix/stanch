@@ -4,6 +4,7 @@
 #include "linux.h"
 #include "protect.h"
 #include "sandbox.h"
+#include "src/net/proxy.h"
 #include "src/supervise.h"
 
 #include <errno.h>
@@ -17,6 +18,7 @@
 #include <string.h>
 #include <sys/mman.h>
 #include <sys/mount.h>
+#include <sys/socket.h>
 #include <sys/stat.h>
 #include <sys/utsname.h>
 #include <sys/wait.h>
@@ -396,18 +398,22 @@ static bool step(st_supervisor *sup, watch *w, int timeout_ms) {
     return st_supervise_step(sup, fds, 1, on_readable, w, timeout_ms);
 }
 
-static pid_t start_helper(int status, int go, int plan) {
-    char a[3][16];
+static pid_t start_helper(int status, int go, int plan, int door) {
+    char a[4][16] = {"", "", "", "-"};
     snprintf(a[0], sizeof a[0], "%d", status);
     snprintf(a[1], sizeof a[1], "%d", go);
     snprintf(a[2], sizeof a[2], "%d", plan);
-    char *const argv[] = {(char[]){"stanch"}, (char[]){"__enter"}, a[0], a[1], a[2], NULL};
+    if (door >= 0)
+        snprintf(a[3], sizeof a[3], "%d", door);
+    char *const argv[] = {(char[]){"stanch"}, (char[]){"__enter"}, a[0], a[1], a[2], a[3], NULL};
     pid_t pid = fork();
     if (pid == 0) {
         st_supervise_child();
         fcntl(status, F_SETFD, 0);
         fcntl(go, F_SETFD, 0);
         fcntl(plan, F_SETFD, 0);
+        if (door >= 0)
+            fcntl(door, F_SETFD, 0);
         /* Without the environment, which could name libraries to load. */
         char *const none[] = {NULL};
         execve(SELF, argv, none);
@@ -449,7 +455,9 @@ bool st_sandbox_run(const st_sandbox_spec *spec, st_sandbox_result *out, st_err 
     *out = (st_sandbox_result){.refusal_count = -1, .refusal_count_min = -1};
     session s = {0};
     watch w = {.fd = -1};
-    int status[2] = {-1, -1}, go[2] = {-1, -1}, plan = -1;
+    int status[2] = {-1, -1}, go[2] = {-1, -1}, door[2] = {-1, -1}, plan = -1;
+    const bool proxied = spec->policy->net == ST_NET_ALLOWLIST;
+    st_proxy proxy = {.pid = -1, .report = -1};
     bool started = false, ended = false;
     st_supervisor *sup = NULL;
     pid_t pid = -1;
@@ -458,13 +466,14 @@ bool st_sandbox_run(const st_sandbox_spec *spec, st_sandbox_result *out, st_err 
     if (!make_private(&s, err) || !make_plan(&s, spec, err))
         goto out;
     plan = store_plan(&s.plan);
-    if (plan < 0 || pipe2(status, O_CLOEXEC) != 0 || pipe2(go, O_CLOEXEC) != 0) {
+    if (plan < 0 || pipe2(status, O_CLOEXEC) != 0 || pipe2(go, O_CLOEXEC) != 0 ||
+        (proxied && socketpair(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC, 0, door) != 0)) {
         st_err_set(err, "cannot prepare the sandbox: %s", strerror(errno));
         goto out;
     }
     if (!(sup = st_supervise_begin(err)))
         goto out;
-    pid = start_helper(status[1], go[0], plan);
+    pid = start_helper(status[1], go[0], plan, door[1]);
     if (pid < 0) {
         st_err_set(err, "cannot start a process: %s", strerror(errno));
         goto out;
@@ -473,6 +482,17 @@ bool st_sandbox_run(const st_sandbox_spec *spec, st_sandbox_result *out, st_err 
     close(status[1]);
     close(go[0]);
     status[1] = go[0] = -1;
+    if (proxied) {
+        /* The helper hands over a port inside its network. If it failed before
+         * that, its message arrives below. */
+        close(door[1]);
+        door[1] = -1;
+        int listener = st_fd_take(door[0]);
+        st_err why;
+        if (listener >= 0 &&
+            !st_proxy_start(&proxy, SELF, NULL, listener, &spec->policy->net_allow, &why))
+            fprintf(stderr, "stanch: %s\n", why.msg);
+    }
     w.fd = status[0];
     status[0] = -1;
 
@@ -481,7 +501,7 @@ bool st_sandbox_run(const st_sandbox_spec *spec, st_sandbox_result *out, st_err 
     while (!ended && w.fd >= 0 && !strchr(w.said.p, '\n') && st_now_ms() < deadline &&
            !st_supervise_stopping(sup))
         ended = step(sup, &w, 200);
-    if (!ended && w.said.p[0] == 'R' && !st_supervise_stopping(sup))
+    if (!ended && w.said.p[0] == 'R' && !st_supervise_stopping(sup) && (!proxied || proxy.pid > 0))
         started = write(go[1], st_supervise_has_terminal(sup) ? "G" : "g", 1) == 1;
     if (!started) {
         if (!ended)
@@ -492,6 +512,7 @@ bool st_sandbox_run(const st_sandbox_spec *spec, st_sandbox_result *out, st_err 
         st_err_set(err, "the sandbox could not be confirmed: %.300s",
                    st_supervise_stopping(sup) ? "interrupted"
                    : w.said.p[0] == 'E'       ? w.said.p + 1
+                   : w.said.p[0] == 'R'       ? "the proxy could not be started"
                                               : "its process ended early");
         goto out;
     }
@@ -503,11 +524,20 @@ bool st_sandbox_run(const st_sandbox_spec *spec, st_sandbox_result *out, st_err 
     const char *count = strstr(w.said.p, "\nC");
     if (spec->count && count)
         out->refusal_count = out->refusal_count_min = strtoll(count + 2, NULL, 10);
+    if (proxied) {
+        /* Connections that the proxy turned down are refusals as well. Without its
+         * number, the count would be too low. */
+        const int64_t blocked = st_proxy_stop(&proxy);
+        if (out->refusal_count >= 0)
+            out->refusal_count = out->refusal_count_min =
+                blocked >= 0 ? out->refusal_count + blocked : -1;
+    }
     out->planted = tidy_writable(&s);
 out:
     if (sup)
         st_supervise_end(sup);
-    const int fds[] = {status[0], status[1], go[0], go[1], w.fd, plan};
+    st_proxy_stop(&proxy);
+    const int fds[] = {status[0], status[1], go[0], go[1], door[0], door[1], w.fd, plan};
     for (size_t i = 0; i < sizeof fds / sizeof *fds; i++)
         if (fds[i] >= 0)
             close(fds[i]);

@@ -1,0 +1,4 @@
+CONNECT api.example.com:443 HTTP/1.1
+Host: api.example.com:443
+User-Agent: x
+

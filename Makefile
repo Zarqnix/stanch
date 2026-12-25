@@ -36,6 +36,7 @@ endif
 LDFLAGS_ALL += $(LDFLAGS)
 
 LIB_SRC := $(filter-out src/main.c,$(wildcard src/*.c)) src/crypto/ecdsa.c src/crypto/keystore.c \
+           src/net/proxy.c \
            $(CRYPTO) src/sandbox/refusals.c src/sandbox/seatbelt_profile.c \
            src/sandbox/protect.c $(SANDBOX)
 LIB_OBJ := $(LIB_SRC:%.c=$(BUILD)/%.o)

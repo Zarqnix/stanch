@@ -3,6 +3,7 @@
  * before the command. See linux.h. */
 #include "linux.h"
 #include "sandbox.h"
+#include "src/net/proxy.h"
 #include "src/supervise.h"
 
 #include <arpa/inet.h>
@@ -50,7 +51,7 @@ static bool end_with_parent(st_step *step) {
 }
 
 /* Returns only the listener or an error: nothing else is ever sent this way. */
-static bool pass_fd(int sock, int fd) {
+bool st_fd_send(int sock, int fd) {
     char c = 0;
     union {
         char data[CMSG_SPACE(sizeof(int))];
@@ -68,7 +69,7 @@ static bool pass_fd(int sock, int fd) {
     return sendmsg(sock, &m, 0) == 1;
 }
 
-static int take_fd(int sock) {
+int st_fd_take(int sock) {
     int fd = -1;
     char c;
     union {
@@ -192,7 +193,7 @@ static _Noreturn void become_command(const st_plan *p, int go, int sock) {
     char c = 0;
     if (p->count) {
         /* Blocked calls wait for an answer from now on, so hand this over first. */
-        if (!pass_fd(sock, listener) || !wait_byte(sock, &c)) {
+        if (!st_fd_send(sock, listener) || !wait_byte(sock, &c)) {
             say('E', "cannot count refusals: this process cannot be traced");
             _exit(ST_EXIT_REFUSED);
         }
@@ -254,7 +255,7 @@ static _Noreturn void become_init(const st_plan *p, int go) {
     int listener = -1;
     if (p->count) {
         close(sock[1]);
-        listener = take_fd(sock[0]);
+        listener = st_fd_take(sock[0]);
         if (listener >= 0 && st_init_trace(pid))
             (void)!write(sock[0], "", 1);
         close(sock[0]); /* without the byte, the command gives up */
@@ -283,7 +284,7 @@ static void forward(int sig) {
     errno = saved;
 }
 
-static int run_helper(int status, int go, int plan_fd) {
+static int run_helper(int status, int go, int plan_fd, int door) {
     report_fd = status;
     st_plan p;
     st_step step = {"", 0};
@@ -304,6 +305,18 @@ static int run_helper(int status, int go, int plan_fd) {
         give_up(&step);
     if (!end_with_parent(&step))
         give_up(&step);
+    if (door >= 0) {
+        /* The only way out of this network: a port here, on which a proxy outside
+         * answers. A socket keeps the network it was made in, whoever holds it. */
+        int port = 0, listener = st_proxy_listen(&port);
+        if (listener < 0 || !st_fd_send(door, listener)) {
+            st_failed(&step, "open a port for the proxy");
+            give_up(&step);
+        }
+        close(listener);
+        close(door);
+        st_proxy_env(&p.env, port);
+    }
     helper_tty = open("/dev/tty", O_RDWR | O_CLOEXEC | O_NOCTTY);
     pid_t pid = fork();
     if (pid == 0)
@@ -359,12 +372,12 @@ static int descriptor(const char *text) {
     return *end || n < 0 || n > INT_MAX ? -1 : (int)n;
 }
 
-/* Closes everything but input, output, errors and three more. */
-static bool close_others(const int keep[3]) {
+/* Closes everything but input, output, errors and four more. */
+static bool close_others(const int keep[4]) {
     unsigned from = 3;
     while (true) {
         unsigned next = ~0U; /* the lowest one to keep from here on */
-        for (int i = 0; i < 3; i++)
+        for (int i = 0; i < 4; i++)
             if (keep[i] >= 0 && (unsigned)keep[i] >= from && (unsigned)keep[i] < next)
                 next = (unsigned)keep[i];
         if (next > from &&
@@ -376,19 +389,34 @@ static bool close_others(const int keep[3]) {
     }
 }
 
+bool st_sandbox_confine_proxy(st_err *err) {
+    /* What looking up a name needs, and nothing of the user's. */
+    static const char *const read[] = {"/etc",   "/usr",         "/lib",        "/lib32",
+                                       "/lib64", "/bin",         "/sbin",       "/run",
+                                       "/proc",  "/dev/urandom", "/dev/random", NULL};
+    st_step step = {"", 0};
+    if (prctl(PR_SET_NO_NEW_PRIVS, 1, 0, 0, 0) != 0)
+        st_failed(&step, "give up new privileges");
+    else if (st_landlock_readonly(read, &step) && st_seccomp_block(ST_BLOCK_QUIETLY, &step) == 0)
+        return true;
+    st_err_set(err, "cannot %s: %s", step.what, strerror(step.code));
+    return false;
+}
+
 int st_sandbox_internal(int argc, char **argv) {
-    if (argc == 4 && strcmp(argv[0], "__enter") == 0) {
+    if (argc == 5 && strcmp(argv[0], "__enter") == 0) {
         const int status = descriptor(argv[1]), go = descriptor(argv[2]),
-                  plan = descriptor(argv[3]);
+                  plan = descriptor(argv[3]), door = descriptor(argv[4]); /* "-": none */
         /* Whatever else the caller had open would lead outside. */
-        if (!close_others((const int[]){status, go, plan}))
+        if (!close_others((const int[]){status, go, plan, door}))
             return ST_EXIT_REFUSED;
-        fcntl(status, F_SETFD, FD_CLOEXEC);
-        fcntl(go, F_SETFD, FD_CLOEXEC);
-        fcntl(plan, F_SETFD, FD_CLOEXEC);
+        const int own[] = {status, go, plan, door};
+        for (size_t i = 0; i < sizeof own / sizeof *own; i++)
+            if (own[i] >= 0)
+                fcntl(own[i], F_SETFD, FD_CLOEXEC);
         /* Not through exit(): by now this process has given up its privileges, and
          * a leak checker that tried to examine it would fail and change the result. */
-        _exit(run_helper(status, go, plan));
+        _exit(run_helper(status, go, plan, door));
     }
     if (argc > 1 && strcmp(argv[0], "__git") == 0)
         return run_git(argc - 1, argv + 1);

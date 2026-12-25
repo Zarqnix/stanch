@@ -43,6 +43,10 @@ bool st_sandbox_run(const st_sandbox_spec *spec, st_sandbox_result *out, st_err 
 bool st_sandbox_for_git(const char *common_dir, const char *tmp, const char *key_dir,
                         st_strv *prefix, st_err *err);
 
+/* Called by the proxy process before it reads anything: takes away whatever it
+ * does not need, so that a flaw in it leads nowhere. */
+bool st_sandbox_confine_proxy(st_err *err);
+
 /* Runs the parts of Stanch that need a process of their own. Their names start
  * with "__", and argv[0] is that name. */
 int st_sandbox_internal(int argc, char **argv);
