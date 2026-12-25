@@ -205,6 +205,35 @@ static void check_receipt(check *c) {
     st_buf_free(&bytes);
 }
 
+/* Linux cannot refuse a protected name deep in the workspace while the command
+ * runs. Such a file must be renamed afterwards, and the run must get no receipt. */
+static void check_planted(check *c) {
+    static const char script[] = "mkdir -p deep/.vscode && echo x >deep/.vscode/tasks.json";
+    const char *argv[] = {c->self, "run", "--", "/bin/sh", "-c", script, NULL};
+    char *receipt = st_asprintf("%s/" ST_RECEIPT_FILE, c->ws);
+    char *planted = st_asprintf("%s/deep/.vscode", c->ws);
+    char *renamed = st_asprintf("%s/deep/.vscode.stanch-blocked/tasks.json", c->ws);
+    st_buf before = {0}, after = {0}, out = {0};
+    struct stat sb;
+    bool had = st_read_file(receipt, ST_RECEIPT_MAX, &before, NULL) == ST_READ_OK;
+    int code = run(c, argv, &out);
+    bool same = had && st_read_file(receipt, ST_RECEIPT_MAX, &after, NULL) == ST_READ_OK &&
+                before.len == after.len && memcmp(before.p, after.p, before.len) == 0;
+    bool ok =
+        code == ST_EXIT_INTERNAL && same && lstat(planted, &sb) != 0 && lstat(renamed, &sb) == 0;
+    if (!ok) {
+        printf("      exit code %d\n", code);
+        explain(c);
+    }
+    result(c, ok, "a planted settings file is renamed, and the run gets no receipt", "");
+    st_buf_free(&before);
+    st_buf_free(&after);
+    st_buf_free(&out);
+    free(receipt);
+    free(planted);
+    free(renamed);
+}
+
 static bool prepare(check *c, st_err *err) {
     const char *base = getenv("TMPDIR");
     char *made = st_asprintf("%s/stanch-check-XXXXXX", base && base[0] == '/' ? base : "/tmp");
@@ -262,6 +291,8 @@ int st_cmd_selfcheck(const char *self) {
                                                 {"1500", "different"}, {"5000", "different"}};
         for (size_t i = 0; i < sizeof bursts / sizeof *bursts; i++)
             check_burst(&c, on_linux, bursts[i][0], bursts[i][1]);
+        if (on_linux)
+            check_planted(&c);
         printf(c.failed ? "selfcheck: %d checks FAILED\n" : "selfcheck: passed\n", c.failed);
     }
     if (c.root)

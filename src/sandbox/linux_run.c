@@ -416,25 +416,33 @@ static pid_t start_helper(int status, int go, int plan) {
     return pid;
 }
 
-/* Every process has ended, so nothing can interfere with this. */
-static void tidy_workspace(session *s, const st_sandbox_spec *spec) {
+/* Every process has ended, so nothing can interfere with this. Returns true if
+ * the command left files that other programs would act on, or if that could not
+ * be ruled out. They cannot be refused while the command runs (DESIGN.md 6.2). */
+static bool tidy_writable(session *s) {
     st_strv renamed = {0};
-    st_err err = {{0}};
+    bool unsure = false;
     st_placeholders_remove(&s->placeholders);
-    if (spec->policy->workspace_writable &&
-        !st_shields_sweep(spec->workspace, &s->shields, &renamed, &err))
-        fprintf(stderr, "stanch: warning: the workspace could not be checked completely: %s\n",
+    for (size_t i = 0; i < s->plan.write.n; i++) {
+        st_err err = {{0}};
+        if (st_shields_sweep(s->plan.write.v[i], &s->shields, &renamed, &err))
+            continue;
+        fprintf(stderr, "stanch: %s could not be checked completely: %s\n", s->plan.write.v[i],
                 err.msg);
+        unsure = true;
+    }
     for (size_t i = 0; i < renamed.n; i++) {
         for (char *c = renamed.v[i]; *c; c++)
             if ((unsigned char)*c < 0x20 || (unsigned char)*c > 0x7e)
                 *c = '?';
         fprintf(stderr,
-                "stanch: warning: the command created %s, which other programs would act on. It "
-                "was renamed: add \".stanch-blocked\" to find it\n",
-                renamed.v[i]);
+                "stanch: the command created %s, which other programs would act on. It was "
+                "renamed to %s.stanch-blocked\n",
+                renamed.v[i], strrchr(renamed.v[i], '/') + 1);
     }
+    const bool planted = unsure || renamed.n > 0;
     st_strv_free(&renamed);
+    return planted;
 }
 
 bool st_sandbox_run(const st_sandbox_spec *spec, st_sandbox_result *out, st_err *err) {
@@ -495,7 +503,7 @@ bool st_sandbox_run(const st_sandbox_spec *spec, st_sandbox_result *out, st_err 
     const char *count = strstr(w.said.p, "\nC");
     if (spec->count && count)
         out->refusal_count = out->refusal_count_min = strtoll(count + 2, NULL, 10);
-    tidy_workspace(&s, spec);
+    out->planted = tidy_writable(&s);
 out:
     if (sup)
         st_supervise_end(sup);

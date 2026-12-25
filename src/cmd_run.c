@@ -162,6 +162,13 @@ static int run_and_sign(const run_context *x) {
         goto out;
     }
     report_refusals(&result, x->cli->count_refusals);
+    if (result.planted) {
+        fprintf(stderr,
+                "stanch: the command ended with exit code %d, but no receipt was written: a run "
+                "that creates such files must not pass a merge gate\n",
+                result.exit_code);
+        goto out;
+    }
 
     if (x->git->head) {
         if (!st_git_guard_unchanged(&guard)) {

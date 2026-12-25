@@ -29,6 +29,9 @@ typedef struct {
     int exit_code;
     int64_t refusal_count;     /* -1: not known exactly */
     int64_t refusal_count_min; /* -1: nothing is known */
+    /* The command created files that other programs would act on, or this could
+     * not be ruled out. No receipt may be signed for such a run. */
+    bool planted;
 } st_sandbox_result;
 
 /* Runs the command and waits until every process it started has ended. False

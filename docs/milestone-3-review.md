@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| Status | **Ready for your review.** Milestone 4 has not been started |
+| Status | **Approved on 2026-12-25**, with the stricter rule for R13. See section 7 |
 | Date | 2026-12-25 |
 | Branch | [`m3-linux-sandbox`](https://github.com/Zarqnix/stanch/tree/m3-linux-sandbox), not merged into `main` |
 | Tested on | GitHub's Ubuntu 22.04 (kernel 6.8) and 24.04 (kernel 7.0) machines, each on x86_64 and arm64 |
@@ -65,7 +65,7 @@ The whole suite also passes under ASan and UBSan, apart from the step-by-step fa
 
 ## 4. Limits to know about
 
-1. **Protected names created deep in the workspace are renamed afterwards, not refused.** Linux cannot refuse a file by name wherever it appears, as macOS can. Existing protected files, and the well-known names at the top, are protected during the run. If a command creates `sub/.vscode` or a new nested `.git`, Stanch renames it to `<name>.stanch-blocked` when the run ends, and says so. An editor watching the folder could act on it before then. **This is decision R13.**
+1. **Protected names created deep in the workspace are renamed afterwards, not refused.** Linux cannot refuse a file by name wherever it appears, as macOS can. Existing protected files, and the well-known names at the top, are protected during the run. If a command creates `sub/.vscode` or a new nested `.git`, Stanch renames it to `<name>.stanch-blocked` when the run ends, and says so. An editor watching the folder could act on it before then. **Decided in R13:** such a run also gets no receipt, and exits with 70.
 2. **Not tested on a desktop or server.** I have no `sudo` on the development machine, so its AppArmor blocks the sandbox. In particular, Ubuntu 24.04 with its own 6.8 kernel is untested as a whole: GitHub's 24.04 machines run kernel 7.0.
 3. **Real agents are untested**, as on macOS.
 4. **If Stanch itself is killed with `SIGKILL`,** every process still ends, but Stanch cannot tidy up. Empty placeholder files such as `.vscode` and `.mcp.json` stay in the workspace, and a private folder stays in the temporary directory.
@@ -105,7 +105,9 @@ This would also be the first test outside GitHub's machines.
 
 ---
 
-## 7. Decisions for you
+## 7. Decisions
+
+All four were approved on 2026-12-25. For R13 you chose the stricter option: the receipt is withheld, with a non-zero exit code and a clear message. That is built and tested, in `selfcheck` as well.
 
 | ID | Decision | My recommendation |
 |---|---|---|

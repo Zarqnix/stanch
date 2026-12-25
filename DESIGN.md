@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| Status | **Milestone 0 approved on 2026-12-24**, including D1–D12. Milestone 1 approved the same day: see [docs/milestone-1-review.md](docs/milestone-1-review.md). Milestone 2 approved the same day: see [docs/milestone-2-review.md](docs/milestone-2-review.md). Milestone 3 is in review: see [docs/milestone-3-review.md](docs/milestone-3-review.md) |
+| Status | **Milestone 0 approved on 2026-12-24**, including D1–D12. Milestone 1 approved the same day: see [docs/milestone-1-review.md](docs/milestone-1-review.md). Milestone 2 approved the same day: see [docs/milestone-2-review.md](docs/milestone-2-review.md). Milestone 3 approved on 2026-12-25: see [docs/milestone-3-review.md](docs/milestone-3-review.md) |
 | Date | 2026-12-24 |
 | Owner | Zarqnix Private Limited |
 
@@ -185,7 +185,7 @@ macOS does not provide a public OpenSSL for applications to link. The Security f
 | `run`, `mcp` | child's code | Child exited normally |
 | | 128 + N | Child was killed by signal N |
 | any | 64 | Bad arguments or invalid policy |
-| | 70 | The run finished, but no receipt could be written |
+| | 70 | The run finished, but no receipt was written: it could not be, or the command created protected files (section 6.2) |
 | | **71** | **Containment unavailable; the command was not run** |
 | | 126 / 127 | Command not executable / not found |
 | `verify` | 0 / 1 / 2 | `VALID` / `INVALID` / could not read the input |
@@ -438,7 +438,7 @@ macOS has no PID namespace, and a process can leave its parent, group and sessio
 
 1. **Before the run,** it walks the workspace. Each existing secret is covered by an unreadable blank. Each protected setting is made read-only. `.git` and `.claude` are pinned, so they cannot be renamed or replaced. Hard links and symbolic links to these files are found and treated the same.
 2. **For the run,** it creates the well-known names at the top that do not exist yet, such as `.vscode` and `.mcp.json`, as read-only placeholders. It removes them afterwards.
-3. **After every process has ended,** it walks the workspace again. A protected name that appeared deeper down, such as `sub/.vscode` or a new nested `.git`, is renamed to `<name>.stanch-blocked`, and Stanch says so. Nothing is deleted.
+3. **After every process has ended,** it walks every writable directory again. A protected name that appeared deeper down, such as `sub/.vscode` or a new nested `.git`, is renamed to `<name>.stanch-blocked`. Nothing is deleted. **The run then gets no receipt [R13]:** Stanch names the files and exits with 70, so a merge gate never accepts a run that tried to plant such files. The same happens if a directory could not be checked completely.
 
 Step 3 cannot refuse the write when it happens. A program outside the sandbox that watches the folder, such as an editor, could act on such a file before the run ends.
 
@@ -452,7 +452,7 @@ Step 3 cannot refuse the write when it happens. A program outside the sandbox th
 
 **Known limits**
 
-- A protected name created deep in the workspace is renamed after the run, not refused during it (step 3 above).
+- A protected name created deep in the workspace is renamed after the run, not refused during it (step 3 above). The run gets no receipt.
 - A `.env` file that a *host* program adds during the run is not covered.
 - Walking the workspace takes time in very large trees. This has not been measured.
 - `--net=allow` shares the host's network, including services on `localhost`. On kernels before 6.12, it also leaves the host's abstract sockets reachable.
@@ -713,6 +713,7 @@ All recommendations were approved on 2026-12-24, with one condition on D9.
 | **D11** | Start CI in Milestone 1 instead of Milestone 5? | **Yes.** Each milestone is then approved on test evidence |
 | **R7** | macOS cannot give an exact refusal count (found in M2). What should the receipt say? | **Approved:** `refusal_count` is null on macOS, and the new `refusal_count_min` holds a minimum |
 | **R11** | Counting on Linux costs 11% to 33% and stops debuggers (found in M3). When should it run? | **Approved:** only with `--count-refusals`. Otherwise both fields are null. Never a partial number |
+| **R13** | Linux cannot refuse a protected name created deep in the workspace. What should happen? | **Approved, strict:** rename it after the run and withhold the receipt, with exit 70 |
 | **D12** | Require independent code review before merging? | Yes, once there is a second maintainer. Until then, require all automated checks |
 
 The licence is **Apache-2.0**, chosen for its explicit patent grant.

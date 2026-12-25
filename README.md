@@ -56,7 +56,7 @@ Some things do not work inside:
 - **macOS:** a minimum. The system can lose reports, so a receipt says "at least this many". Accounts without administrator rights get no count.
 - **Linux:** not counted unless you add `--count-refusals`, which gives the exact number. It made commands 11% to 33% slower in tests, and `gdb`, `strace` and AddressSanitizer's leak check do not work while it is on. On macOS the option changes nothing.
 
-**On Linux, some protected names can only be dealt with afterwards.** If a command creates `.vscode`, `.git` or a similar name deep inside the repository, Stanch renames it to `<name>.stanch-blocked` when the run ends, and tells you.
+**On Linux, some protected names can only be dealt with afterwards.** If a command creates `.vscode`, `.git` or a similar name deep inside the repository, Stanch renames it to `<name>.stanch-blocked` when the run ends, tells you, and writes no receipt for that run (exit code 70).
 
 ## Verify a receipt
 

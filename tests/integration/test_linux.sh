@@ -229,12 +229,25 @@ allowed 'echo x >.claude/notes.md && [ "$(cat .mcp.json)" = "{}" ]'
 for f in .vscode .idea .mcp.json stanch.toml .claude/settings.json .git/modules .git/worktrees .git/config.worktree; do
     [ ! -e "$f" ] || die "$f was left behind"
 done
-# Deeper down, new names cannot be refused. They are made harmless afterwards.
-expect 0 "stanch-blocked" sh_in 'mkdir -p deep/.vscode && echo x >deep/.vscode/tasks.json && git init -q deep/repo && echo x >.git/commondir'
+# Deeper down, new names cannot be refused. They are made harmless afterwards, and
+# the run gets no receipt, so that no merge gate accepts it.
+old=$(sha256 stanch_receipt.json)
+expect 70 "no receipt was written" sh_in 'mkdir -p deep/.vscode && echo x >deep/.vscode/tasks.json && git init -q deep/repo && echo x >.git/commondir'
+grep -q "deep/.vscode, which other programs would act on" "$T/out" || die "the planted file was not named"
+! grep -q "receipt written" "$T/out" || die "a receipt was written for a run that planted files"
+[ "$old" = "$(sha256 stanch_receipt.json)" ] || die "the earlier receipt was replaced"
 if [ -e deep/.vscode ] || [ -e deep/repo/.git ] || [ -e .git/commondir ]; then die "a planted file is still active"; fi
 [ -e deep/.vscode.stanch-blocked/tasks.json ] || die "the renamed file is missing"
-grep -q "receipt written" "$T/out" || die "no receipt after files were renamed"
 rm -rf deep .git/commondir.stanch-blocked
+"$STANCH" run --count-refusals -- /bin/sh -c 'mkdir -p deep && echo "{}" >deep/.mcp.json' >"$T/out" 2>&1
+if [ $? != 70 ] || [ ! -e deep/.mcp.json.stanch-blocked ]; then die "planting was accepted while counting"; fi
+rm -rf deep
+# The same holds in every other directory that a policy makes writable.
+expect 70 "no receipt was written" "$STANCH" run --policy "$T/more.toml" -- /bin/sh -c "mkdir '$T/extra/.vscode'"
+[ -d "$T/extra/.vscode.stanch-blocked" ] || die "a planted directory outside the workspace is still active"
+# Ordinary new files, a new .env and notes for an agent are not planting.
+allowed 'mkdir -p deep/.claude && echo x >deep/.claude/notes.md && echo A=1 >deep/.env && echo x >deep/vscode'
+rm -rf deep
 # Outside a repository, nobody may start one.
 mkdir "$HOME/plain"
 (cd "$HOME/plain" && run git init) >"$T/out" 2>&1 && die "git init worked at the top"
