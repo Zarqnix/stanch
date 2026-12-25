@@ -44,7 +44,7 @@ stanch run --net-allow api.example.com,git.example.com:8443 -- ...   # only thes
 stanch mcp -- my-mcp-server     # a server on standard input and output, read-only workspace
 ```
 
-**`--net-allow`** lets the command reach only the named hosts, over HTTPS, through a proxy that Stanch runs for the length of the command. A name without a port means port 443. Programs that ignore the usual proxy settings cannot connect at all, and plain `http://` is refused. An allowed host can still carry data out: the list narrows what a command can reach, and only `--net=none` closes it.
+**`--net-allow`** lets the command reach only the named hosts, over HTTPS, through a proxy that Stanch runs for the length of the command. A name without a port means port 443. Programs that ignore the usual proxy settings cannot connect at all, and plain `http://` is refused. An allowed host can still carry data out: the list narrows what a command can reach, and only `--net=none` closes it. On macOS, Apple's `curl` and Git may fail to verify some sites' certificates under `--net-allow`: see [DESIGN.md](DESIGN.md), section 7.3.
 
 **`stanch mcp`** gives a server a read-only workspace and a private temporary folder. Each run writes its receipt to `.stanch/mcp/`.
 

@@ -38,8 +38,9 @@ blocked() {
 }
 fetch='curl -fsS -m 30 -o /dev/null -w "%{http_code}\n"'
 # For hosts on the list, what counts is that the tunnel carries an answer, whatever
-# the site then says.
-through='curl -sS -m 30 -o /dev/null -w "answered %{http_code}\n"'
+# the site then says. Checking the site's certificate is a separate matter, which
+# depends on the program and is looked at once, further down.
+through='curl -ksS -m 30 -o /dev/null -w "answered %{http_code}\n"'
 
 # --- Hosts that are not on the list ---
 blocked "$GOOD" "blocked a connection to $OTHER:443" "$fetch https://$OTHER/"
@@ -98,6 +99,10 @@ import urllib.error, urllib.request
 try: urllib.request.urlopen(\"https://'"$GOOD"'/\", timeout=30)
 except urllib.error.HTTPError: pass
 print(\"came back\")"'
+    # On macOS a confined program cannot ask the system's certificate service, so a
+    # program that depends on it cannot check every site. Reported, not required.
+    in_net "$GOOD" "curl -sS -m 30 -o /dev/null https://$GOOD/" >"$T/out" 2>&1 ||
+        echo "note: curl could not check the certificate of $GOOD inside the sandbox: $(grep -m1 -o 'SSL certificate problem.*' "$T/out")"
 elif [ -n "${NEED_SANDBOX:-}" ]; then
     die "this computer cannot reach $GOOD, which the test needs"
 else

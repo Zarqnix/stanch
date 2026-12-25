@@ -558,6 +558,7 @@ An allowed host can still carry data out. Allowing `github.com` lets an agent pu
 - **Node.js** follows the settings from version 24, for which Stanch sets `NODE_USE_ENV_PROXY`. Older versions need a proxy-aware client.
 - **On macOS, other programs on the same Mac can use the proxy's port** while the run lasts. They gain nothing by it, since they are not confined anyway.
 - **On macOS the command reaches no local service,** not even its own. On Linux it has a private loopback interface for its own servers.
+- **On macOS the command cannot ask the system's certificate service,** except under `--net=allow`. That service fetches data from the network for whoever asks, which would be a way round the list. Programs with their own list of certificate authorities, such as Node.js and Python, are not affected. Apple's `curl`, and Git through it, use the service for sites whose authority is missing from the list that ships with macOS, and fail to verify those sites.
 
 ---
 

@@ -73,11 +73,12 @@
 2. **`stanch mcp` takes no `--policy`,** as the approved design says. A server therefore cannot be given an API token or an extra folder, which many real servers need. **This is decision R17.**
 3. **Only HTTPS tunnels are carried.** Programs that ignore proxy settings cannot connect at all. That includes SSH, so Git needs HTTPS remotes. Node.js follows the settings from version 24.
 4. **An allowed host can still carry data out.** The list narrows what a command can reach. Only `--net=none` closes it.
-5. **On macOS, other programs on the same Mac can use the proxy's port** during the run. They gain nothing, since they are not confined anyway.
-6. **If the client kills `stanch mcp` with `SIGKILL`,** no receipt is written. On Linux every process still ends. On macOS I have not tested what the server does then.
-7. **The proxy carries at most 128 connections at once.** Further ones wait.
-8. **One test needs the internet:** the check that a listed host works. Without a connection it is reported as not run, except in CI, where that is a failure. Its first version used `api.github.com` and failed on some of GitHub's machines, for two reasons outside Stanch: GitHub's API answered 403 once its request limit for a shared address was used up, and on some machines that name led to `127.0.0.2`, an address of the machine itself, which the proxy refused as designed. I do not know why those machines answer that way. The test now uses `example.com` and checks that the tunnel carries an answer, not what the site says.
-9. **Still not tested on a Linux desktop or server,** for the reason given in the Milestone 3 review.
+5. **On macOS, Apple's `curl` and Git may fail to verify some sites under `--net-allow`.** A confined program cannot ask the system's certificate service, which Apple's `curl` uses for sites whose certificate authority is missing from the list that ships with macOS. On GitHub's Apple silicon Mac, `curl` could not verify `example.com` inside the sandbox, although the tunnel worked and Python verified the same site. On the Intel Mac it could. I have not opened the service, because it fetches data from the network for whoever asks, which would be a way round the list. **This is decision R20.**
+6. **On macOS, other programs on the same Mac can use the proxy's port** during the run. They gain nothing, since they are not confined anyway.
+7. **If the client kills `stanch mcp` with `SIGKILL`,** no receipt is written. On Linux every process still ends. On macOS I have not tested what the server does then.
+8. **The proxy carries at most 128 connections at once.** Further ones wait.
+9. **One test needs the internet:** the check that a listed host works. Without a connection it is reported as not run, except in CI, where that is a failure. Its first version used `api.github.com` and failed on some of GitHub's machines, for two reasons outside Stanch: GitHub's API answered 403 once its request limit for a shared address was used up, and on some machines that name led to `127.0.0.2`, an address of the machine itself, which the proxy refused as designed. I do not know why those machines answer that way. The test now uses `example.com` and checks that the tunnel carries an answer, not what the site says or whether `curl` can verify it.
+10. **Still not tested on a Linux desktop or server,** for the reason given in the Milestone 3 review.
 
 ---
 
@@ -105,7 +106,7 @@ tests/integration/test_mcp.sh
 build/stanch run --net-allow example.com -- curl -sS -o /dev/null -w '%{http_code}\n' https://example.com/
 ```
 
-The first two should end with `ok   test_net: 15 checks` and `ok   test_mcp: 8 checks`. The last prints `200`.
+The first two should end with `ok   test_net: 15 checks` and `ok   test_mcp: 8 checks`. The last prints `200`, or a certificate error if your Mac's `curl` needs the certificate service for that site (limit 5 in section 4).
 
 ---
 
@@ -115,5 +116,6 @@ The first two should end with `ok   test_net: 15 checks` and `ok   test_mcp: 8 c
 |---|---|---|
 | **R16** | Approve Milestone 4 | Approve, once CI is green on the last commit |
 | **R17** | Let `stanch mcp` take `--policy`, so that a server can be given named environment variables and extra folders? The workspace stays read-only | Yes. Without it, servers that need a token cannot be used |
+| **R20** | On macOS under `--net-allow`, may confined programs use the system's certificate service? | No, as now. Opening it would let a program reach hosts that are not on the list. If Apple's `curl` and Git matter to you there, a policy option could allow it for those who accept that |
 | **R18** | Move `main` forward to this branch, once `ci-ok` is green | Approve, as before |
 | **R19** | Start Milestone 5 on a new branch: the release workflow, the files for `Zarqnix/stanch-action` and `Zarqnix/homebrew-tap`, and the release notes | Approve. I will build what needs no outside action first, and ask you separately before creating either repository, pushing any tag or publishing any release |
