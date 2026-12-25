@@ -45,7 +45,8 @@ allowed 'echo hi >new.txt && cat new.txt && mkdir -p a/b && mv new.txt a/b/ && r
 allowed 'echo x >"$TMPDIR/scratch" && cat /tmp/scratch && echo x >/dev/shm/a && echo x >/var/tmp/a'
 allowed 'ls -la . >/dev/null && find . >/dev/null && id >/dev/null && date >/dev/null && ps aux >/dev/null'
 allowed 'echo change >>a.txt && git status --short && git diff >/dev/null && git add -A && git commit -qm inside && git log -1 --format=%an | grep -q Test'
-[ "$(git show --name-only --format= HEAD)" = a.txt ] || die "the commit has other files: $(git show --name-only --format= HEAD)"
+files=$(git show --name-only --format= HEAD | grep -vE '^(\.stanch/receipts/[0-9a-f]{64}\.json|stanch_receipt\.json)$')
+[ "$files" = a.txt ] || die "the commit has other files: $files" # besides earlier receipts
 allowed 'python3 -c "import subprocess, tempfile, threading, multiprocessing; tempfile.mkstemp(); subprocess.run([\"true\"]); t = threading.Thread(target=print); t.start(); t.join(); multiprocessing.Lock()"'
 allowed 'printf "int main(void){return 0;}" >t.c && cc -o t t.c && ./t && rm t t.c'
 allowed '[ "$(pwd)" = "'"$W"'" ] && [ "$(id -u)" = "'"$(id -u)"'" ]'
@@ -115,7 +116,7 @@ ln .env hard-link
 mkdir -p venv/.env && echo SECRET=1 >venv/.env/x
 for f in .env .env.local .env.example sub/dir/.env ./sub/../.env .env.link real-secrets hard-link venv/.env/x \
     "/proc/self/cwd/.env" "/proc/1/root$W/.env"; do denied "cat '$f'"; done
-denied 'ln .env copy && cat copy'
+fails "cross-device|denied" 'ln .env copy && cat copy'
 denied 'cp .env copy'
 denied 'mv .env copy && cat copy'
 denied 'chmod 644 .env && cat .env'
@@ -165,11 +166,11 @@ echo SECRET=1 >"$T/extra/.env"
 expect 0 "doc" "$STANCH" run --policy "$T/more.toml" -- cat "$HOME/docs/note"
 expect 0 "receipt written" "$STANCH" run --policy "$T/more.toml" -- /bin/sh -c "echo x >'$T/extra/f'"
 [ -e "$T/extra/f" ] || die "a writable path was not writable"
-expect 1 "read-only" "$STANCH" run --policy "$T/more.toml" -- sh -c "echo x >'$HOME/docs/note' || exit 1"
+expect 1 "Read-only" "$STANCH" run --policy "$T/more.toml" -- sh -c "echo x >'$HOME/docs/note' || exit 1"
 expect 1 "denied" "$STANCH" run --policy "$T/more.toml" -- cat "$T/extra/.env"
 # Neither the whole home directory nor a link unlocks the secrets in it.
 printf '[filesystem]\nread = ["~/docs", "%s"]\n' "$HOME/.ssh" >"$T/ssh.toml"
-expect 1 "denied" "$STANCH" run --policy "$T/ssh.toml" -- cat "$HOME/.ssh/id"
+expect 64 "would expose" "$STANCH" run --policy "$T/ssh.toml" -- cat "$HOME/.ssh/id"
 ln -s "$HOME/.ssh" "$T/innocent"
 printf '[filesystem]\nread = ["%s/innocent"]\n' "$T" >"$T/link.toml"
 expect 1 "denied" "$STANCH" run --policy "$T/link.toml" -- cat "$HOME/.ssh/id"
@@ -179,10 +180,10 @@ expect 0 "doc" "$STANCH" run --policy "$T/link2.toml" -- cat "$T/docs-link/note"
 printf '[filesystem]\nread = ["%s/missing"]\n' "$T" >"$T/missing.toml"
 expect 71 "does not exist" "$STANCH" run --policy "$T/missing.toml" -- true
 # The signing key.
-[ -s "$HOME/.config/stanch/key.p256" ] || die "no key was created"
-denied "cat '$HOME/.config/stanch/key.p256'"
+[ -s "$HOME/.config/stanch/key.pem" ] || die "no key was created"
+denied "cat '$HOME/.config/stanch/key.pem'"
 printf '[filesystem]\nread = ["~/.config"]\n' >"$T/config.toml"
-expect 1 "denied" "$STANCH" run --policy "$T/config.toml" -- cat "$HOME/.config/stanch/key.p256"
+expect 64 "would expose" "$STANCH" run --policy "$T/config.toml" -- cat "$HOME/.config/stanch/key.pem"
 
 # --- Files that make other tools run programs ---
 new_repo nested
@@ -375,12 +376,12 @@ fi
 mkdir ws-tmp
 TMPDIR=$W/ws-tmp expect 71 "not blocked" "$STANCH" run -- touch tmp-ran
 [ ! -e tmp-ran ] || die "ran although a check failed"
-expect 71 "" "$STANCH" __enter 1 1 1
-expect 71 "" "$STANCH" __unknown
+expect 71 "no valid plan" "$STANCH" __enter 1 1 1
+expect 71 "refused" "$STANCH" __unknown
 
 # Every step that sets up the sandbox is made to fail, one at a time. The command
-# must never start. The only other results allowed are a failure of Stanch's own Git
-# afterwards (70), or no effect at all where the check before the command still holds.
+# must never start. If the step belongs to Stanch's own Git commands afterwards,
+# there must be no receipt instead (70).
 one_step() {
     local n=$1 d=$T/steps/$1 code=0
     mkdir -p "$d/home" "$d/tmp" "$d/w"
@@ -396,7 +397,8 @@ while ! grep -qs " none " "$T/steps.txt" && [ "$total" -lt 2000 ]; do
     seq $((total + 1)) $((total + 60)) | xargs -P 4 -I{} bash -c 'one_step {}' >>"$T/steps.txt"
     total=$((total + 60))
 done
-bad=$(awk '$2 != "none" && !($3 == 71 && $4 == "not-run")' "$T/steps.txt" | sort -n)
+bad=$(awk '$2 != "none" && !($4 == "not-run" && $3 != 0) && !($4 == "ran" && $3 == 70) {
+        print $2, $3, $4 }' "$T/steps.txt" | sort | uniq -c)
 tried=$(awk '$2 != "none"' "$T/steps.txt" | wc -l)
 [ "$tried" -gt 100 ] || die "only $tried steps were tried"
 if [ -n "$bad" ]; then

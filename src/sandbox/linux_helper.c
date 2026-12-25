@@ -245,6 +245,11 @@ static _Noreturn void become_init(const st_plan *p, int go) {
         give_up(&step);
     }
     close(go);
+    /* Memory of this process must stay out of reach, even without Landlock. */
+    if (prctl(PR_SET_DUMPABLE, 0) != 0) {
+        st_failed(&step, "protect process 1");
+        give_up(&step);
+    }
     int listener = -1;
     if (p->count) {
         close(sock[1]);
@@ -253,8 +258,6 @@ static _Noreturn void become_init(const st_plan *p, int go) {
             (void)!write(sock[0], "", 1);
         close(sock[0]); /* without the byte, the command gives up */
     }
-    /* Memory of this process must stay out of reach, even without Landlock. */
-    (void)prctl(PR_SET_DUMPABLE, 0);
     int64_t refused = -1;
     int code = st_init_wait(pid, listener, p->no_network, &refused);
     if (refused >= 0) {
@@ -364,5 +367,6 @@ int st_sandbox_internal(int argc, char **argv) {
     }
     if (argc > 1 && strcmp(argv[0], "__git") == 0)
         return run_git(argc - 1, argv + 1);
+    fprintf(stderr, "stanch: refused: %s is for Stanch's own use\n", argv[0]);
     return ST_EXIT_REFUSED;
 }
