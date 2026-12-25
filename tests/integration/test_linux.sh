@@ -48,7 +48,12 @@ allowed 'echo change >>a.txt && git status --short && git diff >/dev/null && git
 files=$(git show --name-only --format= HEAD | grep -vE '^(\.stanch/receipts/[0-9a-f]{64}\.json|stanch_receipt\.json)$')
 [ "$files" = a.txt ] || die "the commit has other files: $files" # besides earlier receipts
 allowed 'python3 -c "import subprocess, tempfile, threading, multiprocessing; tempfile.mkstemp(); subprocess.run([\"true\"]); t = threading.Thread(target=print); t.start(); t.join(); multiprocessing.Lock()"'
-allowed 'printf "int main(void){return 0;}" >t.c && cc -o t t.c && ./t && rm t t.c'
+# The compiler may be somewhere that the sandbox does not show, as in a home directory.
+if sh_in 'command -v cc' >/dev/null 2>&1; then
+    allowed 'printf "int main(void){return 0;}" >t.c && cc -o t t.c && ./t && rm t t.c'
+else
+    echo "note: no compiler inside the sandbox, so compiling there was not tried"
+fi
 allowed '[ "$(pwd)" = "'"$W"'" ] && [ "$(id -u)" = "'"$(id -u)"'" ]'
 expect 3 "receipt written" sh_in 'exit 3'
 [ "$(field exit_code)" = 3 ] || die "wrong exit code in the receipt"

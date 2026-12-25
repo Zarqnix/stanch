@@ -2,6 +2,11 @@
 
 Stanch uses [semantic versioning](https://semver.org). Before 1.0, any release can change behaviour.
 
+## Unreleased
+
+- **Tested on** two more systems: an Ubuntu 24.04 server with Ubuntu's own kernel (x86_64), and GitHub's Ubuntu 26.04 machine (x86_64).
+- **Tests:** `tests/agents/claude-code.sh` runs the real Claude Code inside Stanch, and a real MCP server behind it. It needs an account, so CI does not run it. No result from a real model is recorded yet.
+
 ## 0.1.0-rc.1 (2026-12-25)
 
 A pre-release, to try the release process itself. Use it for testing only.

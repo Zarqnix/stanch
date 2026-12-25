@@ -10,12 +10,12 @@ Stanch runs AI coding agents inside an operating-system sandbox, and signs a rec
 |---|---|
 | Receipt signing, verification, chaining and Git binding | Passes its tests on Ubuntu 22.04 and 24.04 (x86_64, arm64) and macOS 15 (Apple silicon, Intel) |
 | Sandbox: macOS Seatbelt | Passes its tests on macOS 15 (Intel, Apple silicon) and macOS 27 (Apple silicon) |
-| Sandbox: Linux namespaces, Landlock and seccomp | Passes its tests on GitHub's Ubuntu 22.04 and 24.04 machines (x86_64, arm64) |
+| Sandbox: Linux namespaces, Landlock and seccomp | Passes its tests on GitHub's Ubuntu 22.04 and 24.04 machines (x86_64, arm64) and 26.04 (x86_64), and on one Ubuntu 24.04 server (x86_64) |
 | Host allowlist (`--net-allow`) and `stanch mcp` | Pass their tests on the same systems as the sandboxes |
 | Releases and Homebrew | Pre-releases only. The Homebrew formula follows with 0.1.0 |
 | [Merge-gate action](https://github.com/Zarqnix/stanch-action) | Published, but refuses to run until it pins a stable release |
 
-**No AI agent has been tested yet**, including Claude Code, Codex, OpenCode and Gemini CLI. The Linux sandbox has not been tested on a desktop or server installation. Other macOS versions, other Linux distributions and WSL2 are untested too.
+**No AI agent has been tested yet**, including Claude Code, Codex, OpenCode and Gemini CLI. The Linux sandbox has been tested on one Ubuntu 24.04 server besides GitHub's machines, and on no desktop installation. Other macOS versions, other Linux distributions and WSL2 are untested too.
 
 ## Build
 

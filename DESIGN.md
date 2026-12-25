@@ -152,7 +152,8 @@ stanch/
 │   ├── vectors/                  M1  Shared JCS and receipt test vectors
 │   ├── interop/                  M1  Independent Python verifier
 │   ├── tools/mkreceipt.c         M1  Signs test receipts; never installed
-│   └── integration/              M1+
+│   ├── integration/              M1+
+│   └── agents/                   M5  Real agents. Run by hand: they need an account
 ├── tools/                        M1  Scripts behind `make ci`
 ├── docs/receipt-spec.md          M1  Standalone spec for other verifiers
 └── .github/
@@ -723,7 +724,9 @@ A row changes only when a recorded test passes. Receipt handling is tested on ma
 | macOS, other versions | Untested |
 | Ubuntu 24.04 on GitHub's machines (x86_64, arm64; kernel 7.0) | Sandbox passes `selfcheck` and the escape suite |
 | Ubuntu 22.04 on GitHub's machines (x86_64, arm64; kernel 6.8) | Sandbox passes `selfcheck` and the escape suite |
-| Ubuntu 24.04 or 22.04 on a desktop or server | Untested |
+| Ubuntu 26.04 on GitHub's machines (x86_64) | Sandbox passes `selfcheck` and the escape suite |
+| Ubuntu 24.04 on a server (x86_64; Ubuntu's own kernel 6.8) | Sandbox passes `selfcheck` and the escape suite |
+| Ubuntu on a desktop, and Ubuntu 22.04 on a server | Untested |
 | Ubuntu 22.04 with 5.15 kernel | Refuses with exit 71, on the real kernel in a virtual machine |
 | Other Linux distributions | Untested |
 | WSL2 | Untested |
