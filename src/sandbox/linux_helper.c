@@ -386,7 +386,9 @@ int st_sandbox_internal(int argc, char **argv) {
         fcntl(status, F_SETFD, FD_CLOEXEC);
         fcntl(go, F_SETFD, FD_CLOEXEC);
         fcntl(plan, F_SETFD, FD_CLOEXEC);
-        return run_helper(status, go, plan);
+        /* Not through exit(): by now this process has given up its privileges, and
+         * a leak checker that tried to examine it would fail and change the result. */
+        _exit(run_helper(status, go, plan));
     }
     if (argc > 1 && strcmp(argv[0], "__git") == 0)
         return run_git(argc - 1, argv + 1);

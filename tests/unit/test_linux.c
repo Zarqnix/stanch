@@ -46,6 +46,8 @@ static void test_plan(void) {
     CHECK(!st_plan_read(b.p, b.len, &q));
     st_buf_free(&b);
     CHECK(!st_plan_read("0\0000\0-1\0", 7, &q));
+    static const char odd[] = "0\0000\00\00\00\00\00\00\0001\0t\04\0a\0b\0c\0d";
+    CHECK(!st_plan_read(odd, sizeof odd, &q)); /* "01" is not how a count is written */
     st_plan_free(&p);
 }
 

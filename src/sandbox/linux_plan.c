@@ -54,6 +54,20 @@ static bool next_flag(const char **p, const char *end, bool *out) {
     return s && (*out || strcmp(s, "0") == 0);
 }
 
+/* A number exactly as st_plan_write() writes it, or -1. */
+static long next_count(const char **p, const char *end) {
+    const char *s = next(p, end);
+    long n = 0;
+    if (!s || !s[0] || (s[0] == '0' && s[1]))
+        return -1;
+    for (; *s; s++) {
+        if (*s < '0' || *s > '9' || n > MAX_ENTRIES)
+            return -1;
+        n = n * 10 + (*s - '0');
+    }
+    return n <= MAX_ENTRIES ? n : -1;
+}
+
 bool st_plan_read(const char *data, size_t n, st_plan *out) {
     const char *p = data, *end = data + n;
     st_strv *l[8];
@@ -61,10 +75,8 @@ bool st_plan_read(const char *data, size_t n, st_plan *out) {
     lists(out, l);
     bool ok = next_flag(&p, end, &out->no_network) && next_flag(&p, end, &out->count);
     for (size_t i = 0; ok && i < 8; i++) {
-        const char *count = next(&p, end);
-        char *rest = NULL;
-        long left = count && count[0] ? strtol(count, &rest, 10) : -1;
-        ok = left >= 0 && left <= MAX_ENTRIES && *rest == '\0';
+        long left = next_count(&p, end);
+        ok = left >= 0;
         for (; ok && left > 0; left--) {
             const char *s = next(&p, end);
             ok = s != NULL;
