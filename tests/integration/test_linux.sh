@@ -2,8 +2,8 @@
 # SPDX-License-Identifier: Apache-2.0
 # Containment on Linux: ordinary work succeeds, and escapes are refused.
 # shellcheck disable=SC2016 # single quotes: the shell inside the sandbox expands these
-# Not in /tmp, because the sandbox has its own.
-TMPDIR=$(cd "$(dirname "$0")/../.." && pwd)/build
+# Not in /tmp, because the sandbox has its own, and not in this repository.
+TMPDIR=$HOME/.cache/stanch-test
 mkdir -p "$TMPDIR"
 . "$(dirname "$0")/lib.sh"
 [ "$(uname -s)" = Linux ] || { echo "skip $(basename "$0" .sh): not Linux"; exit 0; }
