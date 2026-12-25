@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| Status | **Milestone 0 approved on 2026-12-24**, including D1–D12. Milestone 1 approved the same day: see [docs/milestone-1-review.md](docs/milestone-1-review.md). Milestone 2 approved the same day: see [docs/milestone-2-review.md](docs/milestone-2-review.md). Milestone 3 approved on 2026-12-25: see [docs/milestone-3-review.md](docs/milestone-3-review.md). Milestone 4 approved the same day: see [docs/milestone-4-review.md](docs/milestone-4-review.md) |
+| Status | **Milestone 0 approved on 2026-12-24**, including D1–D12. Milestone 1 approved the same day: see [docs/milestone-1-review.md](docs/milestone-1-review.md). Milestone 2 approved the same day: see [docs/milestone-2-review.md](docs/milestone-2-review.md). Milestone 3 approved on 2026-12-25: see [docs/milestone-3-review.md](docs/milestone-3-review.md). Milestone 4 approved the same day: see [docs/milestone-4-review.md](docs/milestone-4-review.md). Milestone 5 is in review: see [docs/milestone-5-review.md](docs/milestone-5-review.md) |
 | Date | 2026-12-24 |
 | Owner | Zarqnix Private Limited |
 
@@ -143,7 +143,11 @@ stanch/
 │   ├── supervise.c               M2  Signals and process cleanup
 │   ├── cmd_run.c  cmd_verify.c   M1–M3
 │   └── cmd_selfcheck.c           M2
-├── packaging/apparmor/stanch     M3
+├── packaging/
+│   ├── apparmor/stanch           M3
+│   ├── install.sh                M5  Goes into each release archive
+│   ├── stanch-action/            M5  Files for the merge-gate action's repository
+│   └── homebrew/stanch.rb        M5  Formula for the tap's repository
 ├── tests/
 │   ├── unit/  fuzz/              M1
 │   ├── vectors/                  M1  Shared JCS and receipt test vectors
@@ -157,7 +161,7 @@ stanch/
     └── workflows/
         ├── ci.yml                M1  Pull request checks; grows each milestone
         ├── scheduled.yml         M1  Nightly fuzzing and weekly checks
-        └── release.yml           M5  Build, attest, approve, publish
+        └── release.yml           M5  Build twice, compare, test, attest, approve, publish
 ```
 
 `stanch-action` and `homebrew-tap` are separate repositories, created in Milestone 5 after approval.
@@ -652,41 +656,46 @@ Every job below must pass before merging.
 
 ### 9.5 Release pipeline
 
-A release starts from a signed `vX.Y.Z` tag, created only after your approval.
+A release starts from a `vX.Y.Z` tag, created only after your approval. The workflow is `.github/workflows/release.yml`.
 
 ```text
-signed tag
+tag
   └─► check: tag matches version and changelog; commit is on main; ci-ok passed
-        └─► build: 4 clean builds (Linux and macOS, x86_64 and arm64)
-              └─► rebuild: build again separately; Linux binaries must be identical
-                    └─► test: install the real archives on fresh runners; run selfcheck
-                          └─► attest: SHA256SUMS, SBOM, build provenance
+        └─► build: 4 archives (Linux and macOS, x86_64 and arm64), each built twice
+              └─► compare: the two builds; Linux archives must be identical
+                    └─► test: install the real archives on fresh machines; run selfcheck
+                          └─► attest: build provenance for each archive
                                 └─► ⏸ manual approval ("release" environment)
-                                      └─► publish: GitHub Release
-                                            └─► pull requests: stanch-action, homebrew-tap
+                                      └─► publish: GitHub Release, with SHA256SUMS and an SBOM
 ```
 
+- **A rehearsal runs on every push to a milestone branch.** It does everything up to and including the test step. Attesting and publishing happen only for a tag.
 - **The tested files are the published files.** Nothing is rebuilt after testing.
-- **Provenance.** GitHub artifact attestations record which commit and workflow produced each file. Used alone they meet SLSA v1.0 Build Level 2. Level 3 also requires the build to run in an isolated reusable workflow, which is our target. We will not claim a level until it has been checked.
-- **SBOM.** An SPDX file lists the components, including the OpenSSL requirement.
+- **Archives are reproducible.** `make dist` gives the same bytes for the same commit: no debugging data, entries in a fixed order, and the commit's time in place of the build's. CI builds each commit in two folders and compares.
+- **The Linux archives are built in an Ubuntu 22.04 container,** pinned by its digest, so that they run on 22.04 and later. Users still need no Docker.
+- **Provenance.** GitHub artifact attestations record which commit and workflow produced each file. We will not claim an SLSA level until it has been checked.
+- **SBOM.** An SPDX file lists the archives and the OpenSSL requirement.
 - **Checking a release:** `gh attestation verify <archive> -R Zarqnix/stanch`, or compare with `SHA256SUMS`.
-- **Reproducible builds.** Identical output is required on Linux. On macOS, differences are reported but do not block, until testing shows identical builds are practical.
-- **Published files never change.** A bad release is marked as withdrawn and replaced by a new version. The action and Homebrew formula are moved to a safe version through pull requests.
-- **Pre-releases** (`v0.x.y-rc.N`) use the same pipeline but do not update the action or Homebrew.
+- **Published files never change.** A bad release is marked as withdrawn and replaced by a new version.
+- **Pre-releases** (`v0.x.y-rc.N`) use the same pipeline and are published as pre-releases.
+- **The action and the Homebrew formula are updated by hand,** through reviewed pull requests, with the hashes that the release prints. Doing it from the workflow would need a stored credential for the other repositories, which section 9.4 rules out.
 
-**Runners.** Third-party pages report that GitHub will retire Ubuntu 22.04 images in April 2027, though GitHub's runner README gives no date. To avoid depending on this, the release build uses an Ubuntu 22.04 *container* on a newer runner. This affects only our build; users still need no Docker.
+**Not set up yet,** because each needs your approval: the `release` environment with a required reviewer, a rule that protects `v*` tags, and who signs tags.
 
 ### 9.6 Merge gate: `stanch-action`
 
-- A composite action that downloads a pinned release, checks a hardcoded SHA-256 **before** running it, runs `stanch verify` and writes the Job Summary.
-- Receipt values come from an untrusted pull request, so they are escaped before display and never inserted into shell commands.
+The files are in `packaging/stanch-action/` until the repository exists.
+
+- A composite action. `install.sh` downloads the release pinned in `release.txt` and checks its SHA-256 **before** unpacking or running it. `verify.sh` runs `stanch verify` and writes the job summary.
+- A key must be pinned: with no `allowed-key-ids`, the action fails.
+- Receipt values come from an untrusted pull request. They reach the scripts as data, never as part of a command, and are escaped before display.
 - The example uses `on: pull_request`, `permissions: contents: read`, full Git history, and the pull request's head commit instead of GitHub's temporary merge commit.
 - **The receipt travels in the pull request** as a committed `stanch_receipt.json`, which is why the diff hash excludes it.
-- Its own CI covers a valid receipt, a tampered one, a missing one, an unpinned key, a wrong download hash, and Markdown or shell injection in receipt fields.
+- Its tests cover a valid receipt, a tampered one, a missing one, an unpinned key, a key that is not allowed, a wrong download hash, a change after the run, and markup or shell text in receipt fields. They run in this repository's CI, against a Stanch built from the same commit.
 
 ### 9.7 Homebrew: `homebrew-tap`
 
-`Formula/stanch.rb` uses the exact archive and SHA-256 from the release. CI runs `brew audit --strict`, installs the formula and runs `brew test` on macOS before merge.
+`packaging/homebrew/stanch.rb` uses the exact archives and SHA-256 values of a release. It is for macOS only: on Ubuntu 24.04 a copy outside `/usr` cannot create a sandbox (section 6.2), so Linux users install the archive with its `install.sh`. In the tap's own repository, CI will run `brew audit --strict`, install the formula and run `brew test` before merge. None of that can run before a release exists.
 
 ### 9.8 Limits to document
 

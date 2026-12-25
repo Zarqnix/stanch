@@ -33,6 +33,7 @@ On macOS, install Apple's command line tools (`xcode-select --install`), then ru
 | `make tidy` / `make analyze` | clang-tidy / GCC's static analyzer |
 | `make coverage` | Coverage. Security-critical code must reach 90% of lines |
 | `make lint` / `make format` | Check style and workflows / fix style |
+| `make dist` | The release archive for this computer, in `dist/`. The same commit gives the same bytes |
 
 ## Rules
 
