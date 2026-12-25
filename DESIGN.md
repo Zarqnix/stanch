@@ -139,10 +139,9 @@ stanch/
 │   │   ├── linux_landlock.c      M3
 │   │   ├── linux_seccomp.c       M3
 │   │   └── linux_init.c          M3  Waits, forwards signals, counts if asked
-│   ├── net/proxy.c               M4  Host allowlist proxy
+│   ├── net/proxy.c               M4  Host allowlist proxy, a process of its own
 │   ├── supervise.c               M2  Signals and process cleanup
 │   ├── cmd_run.c  cmd_verify.c   M1–M3
-│   ├── cmd_mcp.c                 M4
 │   └── cmd_selfcheck.c           M2
 ├── packaging/apparmor/stanch     M3
 ├── tests/
@@ -201,6 +200,7 @@ A child can itself exit with 64, 70 or 71. A receipt recording `exit_code: 71` m
 - If the client kills Stanch with `SIGKILL`, no receipt can be written. The child is still terminated on Linux.
 - Servers started through `npx` or `uvx` normally download code, so they fail under `--net=none`. Install them first.
 - Starting `stanch mcp` inside `stanch run` is unsupported. The inner server already inherits the outer sandbox.
+- `stanch mcp` takes `--net`, `--net-allow` and `--count-refusals`, but not `--policy` or `--chain`. A server therefore gets only the basic environment variables, and no extra folders.
 
 ### 4.3 Policy file
 
@@ -518,7 +518,7 @@ The measurements, and the reasons for this choice, are in [docs/milestone-3-refu
 | Mode | macOS | Linux |
 |---|---|---|
 | `none` | Seatbelt denies all network access | Empty network namespace; only a private loopback |
-| `allowlist` | Only Stanch's local proxy port is reachable | Empty namespace, with one bridge to Stanch's proxy |
+| `allowlist` | Only Stanch's local proxy port is reachable | Empty namespace, with one port that leads to Stanch's proxy |
 | `allow` | Network permitted | Host network |
 
 **Default: `none` [D5].** The brief does not state a default. Secure-by-default fits the product, and the error message will suggest `--net-allow`.
@@ -527,16 +527,36 @@ On macOS, `none` also blocks loopback, so local development servers fail. On Lin
 
 ### 7.2 Host allowlist
 
-Operating-system rules work with addresses and ports, not hostnames. Landlock's network rules cover ports only. Stanch therefore runs a small HTTP `CONNECT` proxy inside its own parent process for the length of the run, with no separate daemon.
+Operating-system rules work with addresses and ports, not hostnames. Landlock's network rules cover ports only. Stanch therefore runs a small HTTP `CONNECT` proxy for the length of the run, with no separate daemon.
 
-- The sandbox can reach only the proxy. Programs that ignore proxy settings fail; they do not bypass it.
-- Names must match exactly on port 443, unless a port is given. There are no wildcards in v1.
-- The proxy resolves names itself and rejects private, loopback and link-local addresses, including cloud metadata services.
+**The proxy is a process of its own.** It is a fresh copy of Stanch, started with an empty environment, so it holds neither the signing key nor the caller's secrets. It is confined as well: on Linux it can read only what looking up a name needs and can write nothing; on macOS it can write nothing and cannot read the key or `~/.ssh` and similar folders. It reads requests from the confined command, so a flaw in it must lead nowhere.
+
+**How the command reaches it**
+
+| | macOS | Linux |
+|---|---|---|
+| The sandbox's network | Seatbelt allows one destination: the proxy's port on `localhost` | Empty network namespace |
+| The door | A port on the Mac's loopback interface | A port opened inside the empty network and handed to the proxy outside. Nothing else connects the two |
+
+Programs find the proxy through `HTTPS_PROXY` and the related variables, which Stanch sets. `NO_PROXY` is cleared.
+
+**What the proxy accepts**
+
+- Only `CONNECT host:port`. Plain `http://` requests are refused.
+- The host and port must be on the list exactly. A name without a port means port 443. There are no wildcards and no addresses in v1.
+- It looks the name up itself, and connects only to a public address. Loopback, private, link-local and carrier ranges are refused, including cloud metadata services, and so are IPv6 forms that wrap such an address. It connects to the address it checked, without asking again.
 - It does not decrypt traffic.
+
+Each refusal is printed with the host's name. Refusals are added to the Linux count when `--count-refusals` is on, and to the macOS minimum when there is one.
 
 ### 7.3 Limits
 
 An allowed host can still carry data out. Allowing `github.com` lets an agent push to any repository it has credentials for, and a model API receives whatever the agent sends. A host behind a shared CDN may also provide a route to other sites on it. `--net-allow` narrows exposure; only `--net=none` removes it.
+
+- **Programs that ignore proxy settings cannot connect at all.** They fail; they do not get round the proxy. This includes SSH, so use HTTPS remotes for Git.
+- **Node.js** follows the settings from version 24, for which Stanch sets `NODE_USE_ENV_PROXY`. Older versions need a proxy-aware client.
+- **On macOS, other programs on the same Mac can use the proxy's port** while the run lasts. They gain nothing by it, since they are not confined anyway.
+- **On macOS the command reaches no local service,** not even its own. On Linux it has a private loopback interface for its own servers.
 
 ---
 
@@ -546,7 +566,7 @@ An allowed host can still carry data out. Allowing `github.com` lets an agent pu
 |---|---|
 | JCS | RFC 8785 vectors within the supported subset; comparison with an independent implementation |
 | Receipts | **Change every byte of a valid receipt in turn; all must fail.** High-`s`, bad base64, duplicate keys, wrong curve |
-| Parsers | Fuzzing of JSON, TOML and proxy input under ASan and UBSan |
+| Parsers | Fuzzing of JSON, TOML, log lines, the sandbox plan and proxy requests under ASan and UBSan |
 | Git | Clean, dirty, untracked, renamed, no commits, no repository, worktree, submodule, LFS |
 | Containment | An escape suite: symlinks, hard links, renames, `/proc`, sockets, `.git` replacement, nested namespaces |
 | Fail-closed | Each setup step forced to fail; the command must never start |
@@ -731,7 +751,7 @@ The licence is **Apache-2.0**, chosen for its explicit patent grant.
 | **M4** Network and MCP | No traffic escapes `none`; allowlist and MCP tests pass | None |
 | **M5** Release | Full CI matrix and a trial pre-release pass; action and tap CI pass | Approval for each repository, tag and release |
 
-The macOS crypto backend was written on Linux and is tested on GitHub's macOS runners. `stanch mcp` and `--net-allow` exit 71 on every platform until Milestone 4.
+The macOS crypto backend was written on Linux and is tested on GitHub's macOS runners. `stanch mcp` and `--net-allow` arrived with Milestone 4.
 
 ---
 

@@ -2,7 +2,7 @@
 
 Stanch runs AI coding agents inside an operating-system sandbox, and signs a receipt of each run that CI can check offline.
 
-> **Early development, with no release yet.** `stanch run` works on macOS and Linux. `stanch mcp` and `--net-allow` are not finished, and refuse to run.
+> **Early development, with no release yet.** `stanch run` and `stanch mcp` work on macOS and Linux. No AI agent has been tested inside yet.
 
 ## Status
 
@@ -11,7 +11,7 @@ Stanch runs AI coding agents inside an operating-system sandbox, and signs a rec
 | Receipt signing, verification, chaining and Git binding | Passes its tests on Ubuntu 22.04 and 24.04 (x86_64, arm64) and macOS 15 (Apple silicon, Intel) |
 | Sandbox: macOS Seatbelt | Passes its tests on macOS 15 (Intel, Apple silicon) and macOS 27 (Apple silicon) |
 | Sandbox: Linux namespaces, Landlock and seccomp | Passes its tests on GitHub's Ubuntu 22.04 and 24.04 machines (x86_64, arm64) |
-| Network rules and MCP servers | Milestone 4 |
+| Host allowlist (`--net-allow`) and `stanch mcp` | Pass their tests on the same systems as the sandboxes |
 | Releases, GitHub Action and Homebrew | Milestone 5 |
 
 **No AI agent has been tested yet**, including Claude Code, Codex, OpenCode and Gemini CLI. The Linux sandbox has not been tested on a desktop or server installation. Other macOS versions, other Linux distributions and WSL2 are untested too.
@@ -40,7 +40,13 @@ sudo make install
 stanch selfcheck                # does the sandbox work on this computer?
 stanch run -- make test         # run in the current Git repository, with no network
 stanch run --net=allow -- ...   # allow all network access
+stanch run --net-allow api.example.com,git.example.com:8443 -- ...   # only these hosts
+stanch mcp -- my-mcp-server     # a server on standard input and output, read-only workspace
 ```
+
+**`--net-allow`** lets the command reach only the named hosts, over HTTPS, through a proxy that Stanch runs for the length of the command. A name without a port means port 443. Programs that ignore the usual proxy settings cannot connect at all, and plain `http://` is refused. An allowed host can still carry data out: the list narrows what a command can reach, and only `--net=none` closes it.
+
+**`stanch mcp`** gives a server a read-only workspace and a private temporary folder. Each run writes its receipt to `.stanch/mcp/`.
 
 The command can read and write the repository, except `.env` files and files that make other tools run programs, such as `.git/config`, `.git/hooks` and `.vscode/`. It cannot read the rest of your home directory. A policy file (`--policy`) can add paths and environment variables: see [DESIGN.md](DESIGN.md), section 4.3.
 
@@ -49,7 +55,6 @@ Some things do not work inside:
 - `git init`, `git clone` into the repository, `git config` and `git remote add`
 - macOS: `open`, `osascript` and the keychain
 - Linux: `sudo`, anything in `/home`, `/run`, `/sys` or `/var`, and processes left running in the background
-- `--net-allow`, which is not finished and refuses to run
 
 **Refusal counts**
 
