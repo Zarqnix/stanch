@@ -122,6 +122,8 @@ format:
 
 lint:
 	$(CLANG_FORMAT) --dry-run --Werror $(OWN_C)
+	@# Nothing that was built belongs in the repository.
+	@if git ls-files | grep -E '^(build|dist)/|\.(tar\.gz|o|a|so|dylib)$$'; then echo "built files are committed" >&2; exit 1; fi
 	shellcheck $(SCRIPTS)
 	tools/check-workflows.sh
 

@@ -2,3 +2,4 @@ build/
 .tools/
 *.pem
 *.p256
+dist/
