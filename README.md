@@ -44,9 +44,10 @@ stanch run --net-allow api.example.com,git.example.com:8443 -- ...   # only thes
 stanch mcp -- my-mcp-server     # a server on standard input and output, read-only workspace
 ```
 
-**`--net-allow`** lets the command reach only the named hosts, over HTTPS, through a proxy that Stanch runs for the length of the command. A name without a port means port 443. Programs that ignore the usual proxy settings cannot connect at all, and plain `http://` is refused. An allowed host can still carry data out: the list narrows what a command can reach, and only `--net=none` closes it. On macOS, Apple's `curl` and Git may fail to verify some sites' certificates under `--net-allow`: see [DESIGN.md](DESIGN.md), section 7.3.
+**`--net-allow`** lets the command reach only the named hosts, over HTTPS, through a proxy that Stanch runs for the length of the command. A name without a port means port 443. Programs that ignore the usual proxy settings cannot connect at all, and plain `http://` is refused. An allowed host can still carry data out: the list narrows what a command can reach, and only `--net=none` closes it. 
+**macOS: Apple's `curl` and Git under `--net-allow`.** A confined program cannot use the system's certificate service, and no option opens it, because that service would be a way round the list. Apple's `curl`, and Git through it, need the service for sites whose certificate authority is missing from the list that ships with macOS. For those sites they report a certificate error, although the connection itself is allowed. Programs with their own list, such as Node.js and Python, are not affected. `--net=allow` has no such limit.
 
-**`stanch mcp`** gives a server a read-only workspace and a private temporary folder. Each run writes its receipt to `.stanch/mcp/`.
+**`stanch mcp`** gives a server a read-only workspace and a private temporary folder. Each run writes its receipt to `.stanch/mcp/`. With `--policy`, a server can be given named environment variables, such as an API token, and more paths to read. It cannot be given anything to write.
 
 The command can read and write the repository, except `.env` files and files that make other tools run programs, such as `.git/config`, `.git/hooks` and `.vscode/`. It cannot read the rest of your home directory. A policy file (`--policy`) can add paths and environment variables: see [DESIGN.md](DESIGN.md), section 4.3.
 

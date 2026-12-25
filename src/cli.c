@@ -8,8 +8,8 @@ void st_cli_usage(void) {
     puts("usage:\n"
          "  stanch run [--net=none|allow] [--net-allow <host,...>] [--chain <receipt.json>]\n"
          "             [--policy <stanch.toml>] [--count-refusals] -- <command> [args...]\n"
-         "  stanch mcp [--net=none|allow] [--net-allow <host,...>] [--count-refusals]\n"
-         "             -- <command> [args...]\n"
+         "  stanch mcp [--net=none|allow] [--net-allow <host,...>] [--policy <stanch.toml>]\n"
+         "             [--count-refusals] -- <command> [args...]\n"
          "  stanch verify <receipt.json> [--allowed-key-id <id>]... [--chain-root <hash>]\n"
          "                [--repo <dir> [--base <commit>] [--head <commit>]]\n"
          "  stanch selfcheck\n"
@@ -33,7 +33,7 @@ static bool parse_options(int argc, char **argv, int kind, st_cli *c, st_err *er
         {"--net", FOR_RUN | FOR_MCP, &c->net, NULL},
         {"--net-allow", FOR_RUN | FOR_MCP, NULL, &c->net_allow},
         {"--chain", FOR_RUN, &c->chain, NULL},
-        {"--policy", FOR_RUN, &c->policy, NULL},
+        {"--policy", FOR_RUN | FOR_MCP, &c->policy, NULL},
         {"--allowed-key-id", FOR_VERIFY, NULL, &c->allowed_key_ids},
         {"--chain-root", FOR_VERIFY, &c->chain_root, NULL},
         {"--repo", FOR_VERIFY, &c->repo, NULL},

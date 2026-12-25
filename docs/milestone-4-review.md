@@ -2,11 +2,12 @@
 
 | | |
 |---|---|
-| Status | **Ready for your review.** Milestone 5 has not been started |
+| Status | **Approved on 2026-12-25**, with R17 included. See section 7 |
 | Date | 2026-12-25 |
 | Branch | [`m4-network-mcp`](https://github.com/Zarqnix/stanch/tree/m4-network-mcp), not merged into `main` |
 | Tested on | GitHub's Ubuntu 22.04 and 24.04 machines (x86_64, arm64) and macOS 15 machines (Intel, Apple silicon) |
-| Not tested on | Your Mac, any Linux desktop or server, and any real AI agent or MCP server. See section 4 |
+| Also tested on | Your Mac (macOS 27, Apple silicon), after this report was first written: every Stanch suite passed |
+| Not tested on | Any Linux desktop or server, and any real AI agent or MCP server. See section 4 |
 | Design | [DESIGN.md](../DESIGN.md), sections 4.2 and 7 |
 | CI | [Runs for this branch](https://github.com/Zarqnix/stanch/actions?query=branch%3Am4-network-mcp). I ask for approval only when every job has passed on its last commit |
 
@@ -70,10 +71,10 @@
 ## 4. Limits to know about
 
 1. **No real agent or MCP server has been tested.** I have no model API key here. The allowlist was tested with `curl` and Python against `example.com`, and MCP with a stand-in server.
-2. **`stanch mcp` takes no `--policy`,** as the approved design says. A server therefore cannot be given an API token or an extra folder, which many real servers need. **This is decision R17.**
+2. **`stanch mcp` took no `--policy`** when this report was written. **Decided in R17:** it now takes one, for named environment variables and extra paths to read. A policy that makes anything writable is refused.
 3. **Only HTTPS tunnels are carried.** Programs that ignore proxy settings cannot connect at all. That includes SSH, so Git needs HTTPS remotes. Node.js follows the settings from version 24.
 4. **An allowed host can still carry data out.** The list narrows what a command can reach. Only `--net=none` closes it.
-5. **On macOS, Apple's `curl` and Git may fail to verify some sites under `--net-allow`.** A confined program cannot ask the system's certificate service, which Apple's `curl` uses for sites whose certificate authority is missing from the list that ships with macOS. On GitHub's Apple silicon Mac, `curl` could not verify `example.com` inside the sandbox, although the tunnel worked and Python verified the same site. On the Intel Mac it could. I have not opened the service, because it fetches data from the network for whoever asks, which would be a way round the list. **This is decision R20.**
+5. **On macOS, Apple's `curl` and Git may fail to verify some sites under `--net-allow`.** A confined program cannot ask the system's certificate service, which Apple's `curl` uses for sites whose certificate authority is missing from the list that ships with macOS. On GitHub's Apple silicon Mac, `curl` could not verify `example.com` inside the sandbox, although the tunnel worked and Python verified the same site. On the Intel Mac it could. I have not opened the service, because it fetches data from the network for whoever asks, which would be a way round the list. **Decided in R20:** it stays closed, with no option to open it in v1.
 6. **On macOS, other programs on the same Mac can use the proxy's port** during the run. They gain nothing, since they are not confined anyway.
 7. **If the client kills `stanch mcp` with `SIGKILL`,** no receipt is written. On Linux every process still ends. On macOS I have not tested what the server does then.
 8. **The proxy carries at most 128 connections at once.** Further ones wait.
@@ -110,7 +111,9 @@ The first two should end with `ok   test_net: 15 checks` and `ok   test_mcp: 8 c
 
 ---
 
-## 7. Decisions for you
+## 7. Decisions
+
+All five were approved on 2026-12-25. R17 is built and tested. For R20 the service stays closed.
 
 | ID | Decision | My recommendation |
 |---|---|---|

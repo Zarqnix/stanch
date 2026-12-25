@@ -82,7 +82,41 @@ expect 0 "VALID" "$STANCH" verify stanch_receipt.json --repo . --base "$base"
 # --- Options, and how a server ends ---
 printf '{"method":"exit","params":7}\n' | "$STANCH" mcp -- python3 server.py >/dev/null 2>"$T/err"
 [ $? = 7 ] || die "the server's exit code was lost"
-expect 64 "unknown option" "$STANCH" mcp --policy "$T/none.toml" -- true
+# A policy can name environment variables and more to read, and nothing else [R17].
+mkdir -p "$HOME/docs" "$HOME/.ssh"
+echo doc >"$HOME/docs/note"
+echo key >"$HOME/.ssh/id"
+printf '[environment]\npass = ["SECRET_TOKEN"]\n[filesystem]\nread = ["~/docs"]\n' >"$T/server.toml"
+cat >reader.py <<'PY'
+import json, os, sys
+def attempt(action):
+    try: return action()
+    except OSError as e: return e.strerror
+home = os.environ["HOME"]
+print(json.dumps({
+    "token": os.environ.get("SECRET_TOKEN", ""),
+    "read_extra": attempt(lambda: open(home + "/docs/note").read().strip()),
+    "write_extra": attempt(lambda: open(home + "/docs/new", "w") and "ok"),
+    "write_workspace": attempt(lambda: open("made-by-server", "w") and "ok"),
+    "read_env": attempt(lambda: open(".env").read() and "ok"),
+    "read_ssh": attempt(lambda: open(home + "/.ssh/id").read() and "ok"),
+}))
+PY
+SECRET_TOKEN=abc "$STANCH" mcp --policy "$T/server.toml" -- python3 reader.py </dev/null >"$T/out" 2>"$T/err" ||
+    die "a server with a policy did not run"
+got() { python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))[sys.argv[2]])' "$T/out" "$1"; }
+[ "$(got token)" = abc ] || die "a named environment variable did not reach the server"
+[ "$(got read_extra)" = doc ] || die "an extra path cannot be read"
+[ "$(got write_extra)" != ok ] || die "an extra path can be written"
+[ "$(got write_workspace)" != ok ] || die "the workspace can be written under a policy"
+[ "$(got read_env)" != ok ] || die ".env can be read under a policy"
+[ "$(got read_ssh)" != ok ] || die "the SSH folder can be read under a policy"
+if [ -e "$HOME/docs/new" ] || [ -e made-by-server ]; then die "the server changed files"; fi
+ok
+printf '[filesystem]\nwrite = ["~/docs"]\n' >"$T/write.toml"
+expect 64 "cannot make paths writable" "$STANCH" mcp --policy "$T/write.toml" -- true
+printf '[filesystem]\nread = ["~/.ssh"]\n' >"$T/ssh.toml"
+expect 64 "would expose" "$STANCH" mcp --policy "$T/ssh.toml" -- true
 expect 64 "unknown option" "$STANCH" mcp --chain x -- true
 request 1 | "$STANCH" mcp --net=allow -- python3 server.py >"$T/out" 2>"$T/err" || die "mcp failed with --net=allow"
 # When the client goes away, so does the server.

@@ -2,7 +2,15 @@
 # SPDX-License-Identifier: Apache-2.0
 # Stanch and the independent Python implementation must agree in both directions.
 . "$(dirname "$0")/lib.sh"
-py() { python3 "$ROOT/tests/interop/receipt.py" "$@"; }
+# The independent implementation needs one Python package. tools/python-env.sh
+# installs it into .tools/venv.
+PY=python3
+[ ! -x "$ROOT/.tools/venv/bin/python3" ] || PY=$ROOT/.tools/venv/bin/python3
+"$PY" -c 'import cryptography' 2>/dev/null || {
+    echo "FAIL [test_interop.sh] the Python package \"cryptography\" is missing: run tools/python-env.sh once" >&2
+    exit 1
+}
+py() { "$PY" "$ROOT/tests/interop/receipt.py" "$@"; }
 
 new_repo "$T/w"
 receipt "$T/w" >/dev/null

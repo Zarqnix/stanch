@@ -44,6 +44,11 @@ static bool load_policy(const st_cli *c, const char *home, st_policy *p, st_err 
         return false;
     if (c->net_allow.n > 0 && !st_policy_set_net_allow(p, &c->net_allow, err))
         return false;
+    /* A server reads. It may be given more to read, but nothing to write [R17]. */
+    if (c->cmd == ST_CMD_MCP && p->write.n > 0) {
+        st_err_set(err, "a policy for stanch mcp cannot make paths writable (filesystem.write)");
+        return false;
+    }
     return st_policy_finish(p, err);
 }
 

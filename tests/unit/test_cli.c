@@ -50,7 +50,7 @@ void test_cli(void) {
     CHECK(!PARSE("run", "--net=allow", "--net-allow=a", "--", "ls"));
     CHECK(!PARSE("run", "--allowed-key-id", H64, "--", "ls"));
     CHECK(!PARSE("run", "--", "ls", "\xff"));
-    CHECK(!PARSE("mcp", "--policy", "p", "--", "x"));
+    CHECK(PARSE("mcp", "--policy", "p", "--", "x") && c.policy && c.cmd == ST_CMD_MCP);
     CHECK(!PARSE("mcp", "--chain", "p", "--", "x"));
     CHECK(!PARSE("verify"));
     CHECK(!PARSE("verify", "a", "b"));

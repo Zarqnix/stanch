@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| Status | **Milestone 0 approved on 2026-12-24**, including D1–D12. Milestone 1 approved the same day: see [docs/milestone-1-review.md](docs/milestone-1-review.md). Milestone 2 approved the same day: see [docs/milestone-2-review.md](docs/milestone-2-review.md). Milestone 3 approved on 2026-12-25: see [docs/milestone-3-review.md](docs/milestone-3-review.md). Milestone 4 is in review: see [docs/milestone-4-review.md](docs/milestone-4-review.md) |
+| Status | **Milestone 0 approved on 2026-12-24**, including D1–D12. Milestone 1 approved the same day: see [docs/milestone-1-review.md](docs/milestone-1-review.md). Milestone 2 approved the same day: see [docs/milestone-2-review.md](docs/milestone-2-review.md). Milestone 3 approved on 2026-12-25: see [docs/milestone-3-review.md](docs/milestone-3-review.md). Milestone 4 approved the same day: see [docs/milestone-4-review.md](docs/milestone-4-review.md) |
 | Date | 2026-12-24 |
 | Owner | Zarqnix Private Limited |
 
@@ -201,7 +201,7 @@ A child can itself exit with 64, 70 or 71. A receipt recording `exit_code: 71` m
 - If the client kills Stanch with `SIGKILL`, no receipt can be written. The child is still terminated on Linux.
 - Servers started through `npx` or `uvx` normally download code, so they fail under `--net=none`. Install them first.
 - Starting `stanch mcp` inside `stanch run` is unsupported. The inner server already inherits the outer sandbox.
-- `stanch mcp` takes `--net`, `--net-allow` and `--count-refusals`, but not `--policy` or `--chain`. A server therefore gets only the basic environment variables, and no extra folders.
+- `stanch mcp` takes `--net`, `--net-allow`, `--count-refusals` and `--policy`, but not `--chain`. A policy can pass named environment variables, such as an API token, and add paths to read. It cannot make anything writable: a policy with `filesystem.write` is refused. The workspace stays read-only and the built-in sensitive paths stay locked. **[R17]**
 
 ### 4.3 Policy file
 
@@ -558,7 +558,7 @@ An allowed host can still carry data out. Allowing `github.com` lets an agent pu
 - **Node.js** follows the settings from version 24, for which Stanch sets `NODE_USE_ENV_PROXY`. Older versions need a proxy-aware client.
 - **On macOS, other programs on the same Mac can use the proxy's port** while the run lasts. They gain nothing by it, since they are not confined anyway.
 - **On macOS the command reaches no local service,** not even its own. On Linux it has a private loopback interface for its own servers.
-- **On macOS the command cannot ask the system's certificate service,** except under `--net=allow`. That service fetches data from the network for whoever asks, which would be a way round the list. Programs with their own list of certificate authorities, such as Node.js and Python, are not affected. Apple's `curl`, and Git through it, use the service for sites whose authority is missing from the list that ships with macOS, and fail to verify those sites.
+- **On macOS the command cannot ask the system's certificate service,** except under `--net=allow`, and no option opens it in v1 **[R20]**. That service fetches data from the network for whoever asks, which would be a way round the list. Programs with their own list of certificate authorities, such as Node.js and Python, are not affected. Apple's `curl`, and Git through it, use the service for sites whose authority is missing from the list that ships with macOS, and fail to verify those sites.
 
 ---
 
@@ -736,6 +736,8 @@ All recommendations were approved on 2026-12-24, with one condition on D9.
 | **R7** | macOS cannot give an exact refusal count (found in M2). What should the receipt say? | **Approved:** `refusal_count` is null on macOS, and the new `refusal_count_min` holds a minimum |
 | **R11** | Counting on Linux costs 11% to 33% and stops debuggers (found in M3). When should it run? | **Approved:** only with `--count-refusals`. Otherwise both fields are null. Never a partial number |
 | **R13** | Linux cannot refuse a protected name created deep in the workspace. What should happen? | **Approved, strict:** rename it after the run and withhold the receipt, with exit 70 |
+| **R17** | May `stanch mcp` take `--policy`? | **Approved:** for named environment variables and extra read-only paths. Nothing becomes writable |
+| **R20** | On macOS under `--net-allow`, may confined programs use the system's certificate service? | **No,** and no option opens it in v1. Apple's `curl` and Git can therefore fail to verify some sites |
 | **D12** | Require independent code review before merging? | Yes, once there is a second maintainer. Until then, require all automated checks |
 
 The licence is **Apache-2.0**, chosen for its explicit patent grant.
