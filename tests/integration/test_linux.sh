@@ -159,7 +159,13 @@ denied "echo 1 >/proc/sys/kernel/randomize_va_space"
 denied "echo x >/proc/self/oom_score_adj"
 # Files and directories that the caller had open.
 run /bin/sh -c 'cat <&7' 7<"$T/outside" >"$T/out" 2>&1 && die "an inherited file was readable"
-run python3 -c 'import os; print(os.read(os.open("docs/note", os.O_RDONLY, dir_fd=0), 9))' <"$HOME" >"$T/out" 2>&1 && die "an inherited directory led outside"
+run python3 -c 'import os; print(os.read(os.open("docs/note", os.O_RDONLY, dir_fd=7), 9))' 7<"$HOME" >"$T/out" 2>&1 && die "an inherited directory led outside"
+grep -q "Bad file descriptor" "$T/out" || die "the inherited directory failed for another reason"
+ok
+# Input and output stay open, because the user redirected them. Landlock still
+# refuses to go on from there.
+run python3 -c 'import os; print(os.read(os.open("docs/note", os.O_RDONLY, dir_fd=3), 9))' 3<&0 <"$HOME" >"$T/out" 2>&1 && die "an inherited directory led outside"
+run /bin/sh -c 'cd /proc/self/fd/0 && cat docs/note' <"$HOME" >"$T/out" 2>&1 && die "an inherited directory led outside"
 grep -q "Permission denied" "$T/out" || die "the inherited directory failed for another reason"
 ok
 # What the command does to its own /tmp stays there.
@@ -313,7 +319,7 @@ fails "no such process" "kill -9 $victim"
 kill -0 "$victim" || die "a process outside was killed"
 kill "$victim"
 allowed 'kill -9 1; sleep 0.1; true' # process 1 is not affected
-expect 137 "receipt written" sh_in 'kill -9 -1'
+expect 0 "receipt written" sh_in 'sleep 30 & kill -9 -1; wait; true' # only its own
 
 # --- Nothing survives the run ---
 mark=98765$$ # also a number of seconds

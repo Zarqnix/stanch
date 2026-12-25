@@ -48,3 +48,17 @@ jobs:
         run: tests/integration/test_linux.sh
       - if: ${{ !cancelled() }}
         run: tests/integration/test_cli.sh && tests/integration/test_chain.sh
+
+  asan:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: sudo apt-get update -q && sudo apt-get install -qy build-essential libssl-dev python3-cryptography >/dev/null
+      - run: make -s -j4 asan
+      - run: sudo make install BUILD=build/asan
+      - run: stanch selfcheck
+      - if: ${{ !cancelled() }}
+        run: STANCH=/usr/local/bin/stanch NEED_SANDBOX=1 BUILD=$PWD/build/asan tests/integration/test_linux.sh
