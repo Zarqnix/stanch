@@ -195,28 +195,33 @@ static bool shield(int root, char kind, const char *path, const char *const blan
     return attach(tree, target);
 }
 
-/* The mount that a path belongs to, or 0. */
-static uint64_t mount_of(int root, const char *path) {
+/* The mount that a path belongs to. 0 if the path does not exist, and also with
+ * `failed` set if the kernel gave no answer. */
+static uint64_t mount_of(int root, const char *path, bool *failed) {
     struct statx sx;
     int fd = open_path(root, relative(path));
-    bool ok = fd >= 0 && statx(fd, "", AT_EMPTY_PATH, STATX_MNT_ID, &sx) == 0 &&
-              (sx.stx_mask & STATX_MNT_ID);
-    if (fd >= 0)
-        close(fd);
+    if (fd < 0) {
+        *failed = *failed || errno != ENOENT;
+        return 0;
+    }
+    bool ok = statx(fd, "", AT_EMPTY_PATH, STATX_MNT_ID, &sx) == 0 &&
+              (sx.stx_mask & STATX_MNT_ID) && sx.stx_mnt_id;
+    *failed = *failed || !ok;
+    close(fd);
     return ok ? sx.stx_mnt_id : 0;
 }
 
 /* True if whatever is created at `path` disappears after the run. */
-static bool is_private(int root, const char *path) {
+static bool is_private(int root, const char *path, bool *failed) {
     char *parent = st_strdup(path);
     uint64_t id = 0;
-    for (char *slash; !id && (slash = strrchr(parent, '/')) != NULL;) {
+    for (char *slash; !id && !*failed && (slash = strrchr(parent, '/')) != NULL;) {
         *slash = '\0';
-        id = mount_of(root, parent); /* the nearest directory that exists */
+        id = mount_of(root, parent, failed); /* the nearest directory that exists */
     }
     free(parent);
-    return id != 0 && (id == mount_of(root, "/") || id == mount_of(root, "/tmp") ||
-                       id == mount_of(root, "/var/tmp"));
+    return !*failed && (id == mount_of(root, "/", failed) || id == mount_of(root, "/tmp", failed) ||
+                        id == mount_of(root, "/var/tmp", failed));
 }
 
 /* A directory that exists is covered. Otherwise a locked one takes its place, but
@@ -227,8 +232,9 @@ static bool hide(int root, const char *path, const char *const blank[2]) {
         close(fd);
         return shield(root, 's', path, blank);
     }
-    if (!is_private(root, path))
-        return true;
+    bool failed = errno != ENOENT;
+    if (failed || !is_private(root, path, &failed))
+        return !failed;
     fd = make_point(root, path, true);
     bool ok = fd >= 0 && fchmodat(root, relative(path), 0, 0) == 0;
     if (fd >= 0)

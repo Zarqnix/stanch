@@ -42,7 +42,10 @@ struct path_attr {
 #define FOR_FILES (FS_EXECUTE | FS_WRITE_FILE | FS_READ_FILE | FS_TRUNCATE | FS_IOCTL_DEV)
 
 long st_landlock_abi(void) {
-    return syscall(NR_CREATE_RULESET, NULL, (size_t)0, ASK_VERSION);
+    static long version; /* it cannot change while the system runs */
+    if (version <= 0)
+        version = syscall(NR_CREATE_RULESET, NULL, (size_t)0, ASK_VERSION);
+    return version;
 }
 
 typedef struct {
