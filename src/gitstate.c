@@ -359,9 +359,13 @@ static bool hash_with_temp(const char *repo, const char *head, const char *tmp, 
     if (!ok)
         st_err_set(err, "cannot create a temporary directory: %s", strerror(errno));
     ok = ok && (r1 = git_line(repo, env, ARGS("read-tree", head), err)) != NULL;
+    /* The receipt paths are left out of the hash, so they need not be read either.
+     * Other runs write receipts there at any moment, which would make Git stumble
+     * over files that come and go. */
     ok = ok && (r2 = git_line(repo, env,
                               ARGS("-c", "core.safecrlf=false", "-c", "add.ignoreErrors=false",
-                                   "-c", "advice.addEmbeddedRepo=false", "add", "-A", "--", "."),
+                                   "-c", "advice.addEmbeddedRepo=false", "add", "-A", "--", ".",
+                                   ":(exclude,top)" ST_RECEIPT_FILE, ":(exclude,top).stanch"),
                               err)) != NULL;
     ok = ok && (tree = git_line(repo, env, ARGS("write-tree"), err)) != NULL;
     ok = ok && hash_trees(repo, env, head, tree, out, err);

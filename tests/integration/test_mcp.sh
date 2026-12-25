@@ -64,10 +64,13 @@ case $name in "$W"/.stanch/mcp/*.json) ;; *) die "no receipt in .stanch/mcp: $na
 expect 0 "VALID" "$STANCH" verify "$name"
 "$STANCH" verify "$name" >"$T/out2"
 grep -q "server.py" "$T/out2" || die "the receipt does not name the command"
+# It names the commit, but makes no claim about the code: a server cannot change it.
+python3 -c 'import json,sys; d = json.load(open(sys.argv[1])); sys.exit(not (d["git_head_sha"] and d["git_diff_sha256"] is None))' "$name" ||
+    die "an MCP receipt claims to cover the code"
 # Several servers at once, each with its own receipt.
 for i in 1 2 3; do request "$i" | "$STANCH" mcp -- python3 server.py >/dev/null 2>"$T/err$i" & done
 wait
-[ "$(find .stanch/mcp -name '*.json' | wc -l | tr -d ' ')" = 4 ] || die "expected four receipts: $(ls .stanch/mcp)"
+[ "$(find .stanch/mcp -name '*.json' | wc -l | tr -d ' ')" = 4 ] || die "expected four receipts: $(ls .stanch/mcp; cat "$T"/err[123])"
 for f in .stanch/mcp/*.json; do "$STANCH" verify "$f" >/dev/null || die "invalid receipt $f"; done
 ok
 # The receipts are files that a merge gate accepts in the repository.

@@ -143,4 +143,19 @@ expect 1 "no Git binding" "$STANCH" verify "$T/empty/$R" --repo "$T/empty"
 mkdir "$T/plain"
 receipt "$T/plain" >/dev/null
 expect 0 "VALID" "$STANCH" verify "$T/plain/$R"
+# Receipts written by other runs at the same moment do not disturb the hashing.
+mkdir -p "$W/.stanch/mcp"
+(
+    while [ ! -e "$T/stop" ]; do
+        for i in 1 2 3 4 5 6 7 8; do
+            echo x >"$W/.stanch/mcp/.tmp-$i" && mv "$W/.stanch/mcp/.tmp-$i" "$W/.stanch/mcp/r$i.json"
+        done
+        rm -f "$W"/.stanch/mcp/r*.json
+    done
+) &
+churn=$!
+for _ in $(seq 40); do receipt "$W" >/dev/null 2>"$T/out" || die "hashing failed beside another run's receipts"; done
+touch "$T/stop"
+wait "$churn"
+PASS=$((PASS + 1))
 done_testing

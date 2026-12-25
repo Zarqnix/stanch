@@ -197,6 +197,7 @@ A child can itself exit with 64, 70 or 71. A receipt recording `exit_code: 71` m
 - Standard input and output belong to the MCP protocol. Stanch writes only to standard error.
 - The workspace is **read-only**, with a private temporary directory for scratch files. **[D8]**
 - Receipts go to `.stanch/mcp/<utc-time>-<random>.json`, so several servers cannot overwrite each other or the agent's receipt.
+- An MCP receipt names the commit but has no `git_diff_sha256`. A server cannot change the read-only workspace, and an agent may be changing it while the server ends, so the receipt makes no claim about the code. The agent's own receipt covers that.
 - If the client kills Stanch with `SIGKILL`, no receipt can be written. The child is still terminated on Linux.
 - Servers started through `npx` or `uvx` normally download code, so they fail under `--net=none`. Install them first.
 - Starting `stanch mcp` inside `stanch run` is unsupported. The inner server already inherits the outer sandbox.

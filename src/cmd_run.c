@@ -170,7 +170,9 @@ static int run_and_sign(const run_context *x) {
         goto out;
     }
 
-    if (x->git->head) {
+    /* A server cannot change the read-only workspace, and others may be changing it
+     * while it ends. Its receipt therefore says nothing about the code. */
+    if (x->git->head && x->cli->cmd != ST_CMD_MCP) {
         if (!st_git_guard_unchanged(&guard)) {
             fprintf(stderr, "stanch: warning: Git's settings changed during the run, so the "
                             "receipt does not cover the code\n");

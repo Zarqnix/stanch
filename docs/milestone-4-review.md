@@ -43,7 +43,10 @@
 - **The proxy is a separate, confined process.** It holds no signing key and none of your environment, and it cannot write anything. It reads requests from the confined command, so a flaw in it should lead nowhere.
 - **Its rules are tested without a network too:** 17 malformed requests, 29 addresses that must be refused and 11 that must not, in unit tests, and its request reader is fuzzed.
 
-**A serious bug that the tests caught.** In the first version, the Linux sandbox kept the host's whole network under `--net-allow`, so a program could connect directly and skip the proxy. The test "a direct connection must fail" found it on its first run. It is fixed, and the helper now refuses to start if a proxy is asked for while the network is open.
+**Two bugs that the tests caught**
+
+1. **The network stayed open on Linux.** In the first version, the Linux sandbox kept the host's whole network under `--net-allow`, so a program could connect directly and skip the proxy. The test "a direct connection must fail" found it on its first run. It is fixed, and the helper now refuses to start if a proxy is asked for while the network is open.
+2. **Runs that ended at the same moment could lose a receipt.** While one run wrote its receipt into `.stanch/`, another that was hashing the workspace could fail in Git and end with exit 70 and no receipt. The MCP test with three servers at once hit this on one machine of eight. I reproduced it here: 7 of 60 runs failed before the fix and 0 of 60 after. Hashing now skips the receipt folders, which the hash leaves out anyway, and a test repeats the situation 40 times.
 
 ---
 
@@ -71,7 +74,7 @@
 5. **On macOS, other programs on the same Mac can use the proxy's port** during the run. They gain nothing, since they are not confined anyway.
 6. **If the client kills `stanch mcp` with `SIGKILL`,** no receipt is written. On Linux every process still ends. On macOS I have not tested what the server does then.
 7. **The proxy carries at most 128 connections at once.** Further ones wait.
-8. **One test needs the internet:** the check that a listed host works. Without a connection it is reported as not run, except in CI, where that is a failure. Its first version used `api.github.com` and failed on some of GitHub's machines, for two reasons outside Stanch: GitHub's API answered 403 once its request limit for a shared address was used up, and on some machines its name led only to addresses that are not public, which the proxy refused as designed. The test now uses `example.com` and checks that the tunnel carries an answer, not what the site says.
+8. **One test needs the internet:** the check that a listed host works. Without a connection it is reported as not run, except in CI, where that is a failure. Its first version used `api.github.com` and failed on some of GitHub's machines, for two reasons outside Stanch: GitHub's API answered 403 once its request limit for a shared address was used up, and on some machines that name led to `127.0.0.2`, an address of the machine itself, which the proxy refused as designed. I do not know why those machines answer that way. The test now uses `example.com` and checks that the tunnel carries an answer, not what the site says.
 9. **Still not tested on a Linux desktop or server,** for the reason given in the Milestone 3 review.
 
 ---
@@ -84,6 +87,7 @@
 | On Linux, the link to the proxy is a port opened inside the sandbox's empty network and handed out | It needs no privileges and no bridge device |
 | Refusals by the proxy are added to the refusal count | They are refused operations too |
 | MCP shares its code with `stanch run` | The two differ only in the workspace and the receipt's place |
+| An MCP receipt has no `git_diff_sha256` | A server cannot change the read-only workspace, and an agent may be changing it while the server ends. The agent's own receipt covers the code |
 
 ---
 
