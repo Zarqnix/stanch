@@ -24,7 +24,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        target: [json, toml, receipt, refusals]
+        target: [json, toml, receipt, refusals, plan]
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     steps:
@@ -86,6 +86,14 @@ jobs:
       - run: make -j3 test
       - if: runner.os == 'macOS'
         run: build/stanch selfcheck
+      - if: runner.os == 'Linux'
+        run: |
+          sudo make install
+          stanch selfcheck
+          tests/integration/test_linux.sh
+        env:
+          STANCH: /usr/local/bin/stanch
+          NEED_SANDBOX: 1
 
   scorecard:
     if: github.event_name == 'workflow_dispatch' || github.event.schedule == '43 3 * * 1'

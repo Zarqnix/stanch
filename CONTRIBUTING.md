@@ -16,6 +16,13 @@ make ci
 
 This runs every check that one Linux machine can do, in parallel. Logs are in `build/ci-logs/`. A missing tool is a failure, not a skip.
 
+The Linux sandbox tests need an installed copy on Ubuntu 24.04. Without one they are skipped, and say so:
+
+```sh
+sudo make install
+STANCH=/usr/local/bin/stanch NEED_SANDBOX=1 make test
+```
+
 On macOS, install Apple's command line tools (`xcode-select --install`), then run `make test` and `build/stanch selfcheck`.
 
 | Target | What it does |

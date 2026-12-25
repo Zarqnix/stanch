@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| Status | **Milestone 0 approved on 2026-12-24**, including D1–D12. Milestone 1 approved the same day: see [docs/milestone-1-review.md](docs/milestone-1-review.md). Milestone 2 approved the same day: see [docs/milestone-2-review.md](docs/milestone-2-review.md) |
+| Status | **Milestone 0 approved on 2026-12-24**, including D1–D12. Milestone 1 approved the same day: see [docs/milestone-1-review.md](docs/milestone-1-review.md). Milestone 2 approved the same day: see [docs/milestone-2-review.md](docs/milestone-2-review.md). Milestone 3 is in review: see [docs/milestone-3-review.md](docs/milestone-3-review.md) |
 | Date | 2026-12-24 |
 | Owner | Zarqnix Private Limited |
 
@@ -128,15 +128,17 @@ stanch/
 │   │   └── crypto_apple.c        M1  macOS Security framework
 │   ├── sandbox/
 │   │   ├── sandbox.h             M1  Backend interface
-│   │   ├── sandbox_none.c        M1  Placeholder that always refuses
 │   │   ├── macos_seatbelt.c      M2
 │   │   ├── seatbelt_profile.c    M2  Builds the rules; tested on every platform
 │   │   ├── macos_log.c           M2  Reads the system log
 │   │   ├── refusals.c            M2  Counts refusals; tested on every platform
-│   │   ├── linux_namespaces.c    M3
+│   │   ├── protect.c             M3  Finds the files that need protection
+│   │   ├── linux_run.c           M3  Outside: plans, starts and tidies up
+│   │   ├── linux_helper.c        M3  Inside: helper, process 1, last checks
+│   │   ├── linux_namespaces.c    M3  Namespaces and the new root
 │   │   ├── linux_landlock.c      M3
 │   │   ├── linux_seccomp.c       M3
-│   │   └── linux_refusals.c      M3
+│   │   └── linux_init.c          M3  Waits, forwards signals, counts if asked
 │   ├── net/proxy.c               M4  Host allowlist proxy
 │   ├── supervise.c               M2  Signals and process cleanup
 │   ├── cmd_run.c  cmd_verify.c   M1–M3
@@ -249,8 +251,8 @@ The proposal is to keep the default strict and ship tested example policies for 
 | `exit_code` | integer | As in section 4.1 |
 | `policy_hash` | string | SHA-256 of the effective policy (section 5.5) |
 | `network_mode` | string | `none`, `allow` or `allowlist` |
-| `refusal_count` | integer or null | Exact number of refused operations, or null if it is not known. Always null on macOS (section 6.1) |
-| `refusal_count_min` | integer or null | At least this many operations were refused. Null means nothing is known, not zero. Never above `refusal_count` **[R7]** |
+| `refusal_count` | integer or null | Exact number of refused operations, or null if it is not known. Always null on macOS (section 6.1). On Linux, null unless `--count-refusals` was given (section 6.3) |
+| `refusal_count_min` | integer or null | At least this many operations were refused. Null means nothing is known, not zero. Never above `refusal_count` **[R7]**. On Linux, always the same as `refusal_count` **[R11]** |
 | `git_head_sha` | string or null | `HEAD` when the run **started** |
 | `git_diff_sha256` | string or null | Section 5.4 |
 | `previous_receipt_hash` | string or null | Section 5.6 |
@@ -411,39 +413,63 @@ macOS has no PID namespace, and a process can leave its parent, group and sessio
 
 | Layer | Purpose |
 |---|---|
-| User namespace | Permission to build the rest without root |
-| Mount namespace | Minimal file system: read-only system directories, workspace, private `/tmp`, small `/dev` |
-| PID namespace | Every descendant dies when the run ends |
-| IPC and network namespaces | Hide host IPC and network |
-| Landlock | Second, independent file-access boundary |
-| seccomp | Block new namespaces, mounts, `io_uring`, kernel keyrings and similar escape tools |
+| User namespace | Permission to build the rest without root. The user and group IDs stay the same |
+| Mount namespace | A new, read-only root that holds only what the command may see |
+| PID namespace | The command sees only its own processes, and all of them end with the run |
+| IPC, UTS, cgroup and network namespaces | Hide the host's shared memory, names, groups and network |
+| Landlock | A second, independent wall around the same files |
+| seccomp | Blocks system calls that could weaken the other layers |
 
-**Setup order.** Landlocked processes cannot change mounts, so the order is fixed:
+**Processes.** `stanch run` starts a helper, which starts process 1 of the sandbox, which starts the command. The helper is a fresh copy of Stanch with an empty environment, so neither the signing key nor the caller's secrets are in its memory. If Stanch is killed, the kernel ends the helper and everything below it.
 
-1. Create the namespaces and confirm that capabilities are really available.
-2. Build the new root. Cover sensitive files with unreadable placeholders and remount protected files read-only. Mount `.git` onto itself so it cannot be renamed.
-3. Switch root, detach the old one and drop all capabilities.
-4. Set `no_new_privs`, then apply Landlock and seccomp.
-5. Run the canary checks, then `exec`.
+**What the command sees**
 
-The home directory, `/run` and host sockets are not mounted, which hides Docker, SSH agent and D-Bus sockets. This matters because Landlock has no rule for path-based Unix sockets before ABI 9.
+| Path | Access |
+|---|---|
+| `/usr`, `/bin`, `/sbin`, `/lib*`, `/etc`, `/opt` | Read-only |
+| The workspace, and paths the policy adds | As the policy says |
+| `/tmp`, `/var/tmp`, `/dev/shm` | Private and empty. Deleted after the run |
+| `/proc` | Its own processes only, read-only |
+| `/dev` | `null`, `zero`, `full`, `random`, `urandom`, `tty` and new terminals |
+| `/home`, `/run`, `/sys`, `/var`, `/boot`, `/root`, `/mnt` | Absent. This hides the Docker, SSH agent and D-Bus sockets |
+| `~/.ssh`, `~/.aws`, `~/.gnupg`, `~/.kube`, Stanch's keys | Locked, even when a policy allows the directory above them |
+
+**Protecting names inside the workspace.** Seatbelt can refuse a name wherever it appears. Linux cannot, so Stanch works in three steps:
+
+1. **Before the run,** it walks the workspace. Each existing secret is covered by an unreadable blank. Each protected setting is made read-only. `.git` and `.claude` are pinned, so they cannot be renamed or replaced. Hard links and symbolic links to these files are found and treated the same.
+2. **For the run,** it creates the well-known names at the top that do not exist yet, such as `.vscode` and `.mcp.json`, as read-only placeholders. It removes them afterwards.
+3. **After every process has ended,** it walks the workspace again. A protected name that appeared deeper down, such as `sub/.vscode` or a new nested `.git`, is renamed to `<name>.stanch-blocked`, and Stanch says so. Nothing is deleted.
+
+Step 3 cannot refuse the write when it happens. A program outside the sandbox that watches the folder, such as an editor, could act on such a file before the run ends.
+
+**Landlock.** Stanch needs version 3 (kernel 6.2) **[D10]**. From version 5 it also limits device controls, and from version 6 it stops the command from reaching the host's abstract sockets and from signalling outside processes.
+
+**seccomp** refuses: mounting and changing the root; new namespaces; `io_uring`, `bpf`, `perf`, `userfaultfd` and kernel keyrings; loading kernel modules; changing the clock; socket types other than Unix, IPv4, IPv6 and netlink; typing into the terminal; and every 32-bit system call. `clone3` reports "not supported", because a filter cannot see its options, and programs then use `clone`.
+
+**Checks before the command.** After all rules are in place, the last step tries what must not work: read a protected file, change a read-only one, read and write outside the workspace, create a namespace and, under `--net=none`, connect. It also confirms that it has no privileges left, that Landlock is in force and that the root is read-only. If anything succeeds, the command never starts.
+
+**Stanch's own Git after the run** has no network, cannot see the signing key or `/run`, and can write only to a temporary directory and `.git/lfs`.
 
 **Known limits**
 
-- Masks apply to `.env` files that exist at launch, including hard links with the same inode. One created later by the agent holds nothing secret. One added later by a *host* program is not masked.
-- Browsers and tools that build their own sandbox will not work inside, nor will debuggers if D9 option A is chosen.
+- A protected name created deep in the workspace is renamed after the run, not refused during it (step 3 above).
+- A `.env` file that a *host* program adds during the run is not covered.
+- Walking the workspace takes time in very large trees. This has not been measured.
+- `--net=allow` shares the host's network, including services on `localhost`. On kernels before 6.12, it also leaves the host's abstract sockets reachable.
+- Programs that build their own sandbox, such as browsers, will not work inside. Nor will `sudo`.
+- Background processes do not outlive the run.
+- A Git directory inside the workspace that is not called `.git` cannot be protected, so Stanch refuses to run. Commits from linked worktrees fail, as on macOS.
 
-**Minimum Landlock version: ABI 3 (kernel 6.2) [D10].** ABI 1 and 2 cannot restrict file truncation, and ABI 1 also blocks moving files between directories, which breaks common tools.
+**Kernels and systems**
 
-| System | Kernel | ABI | Result |
+| System | Kernel | Landlock | Result |
 |---|---|---|---|
-| Ubuntu 22.04, original kernel | 5.15 | 1 | **Refuse, exit 71** |
-| Ubuntu 22.04, HWE kernel | 6.8 | 4 | Planned |
-| Ubuntu 24.04 | 6.8 | 4 **[Verified]** | Planned, with AppArmor profile |
+| Ubuntu 22.04 image on GitHub | 6.8 | 4 | **Passes** |
+| Ubuntu 24.04 image on GitHub (x86_64, arm64) | 7.0 | 8 | **Passes**, with the AppArmor profile |
+| Ubuntu 24.04 as installed, kernel 6.8 | 6.8 | 4 | Not tested as a whole. Its kernel and its AppArmor rules each pass above |
+| Ubuntu 22.04, original kernel | 5.15 | 1 | Refuses with exit 71. Tested by making the Landlock call fail, not on a real 5.15 kernel |
 
-Ubuntu 22.04 is therefore a supported *build* target, but only supported at *runtime* with its newer kernel.
-
-**AppArmor on Ubuntu 24.04.** By default, creating a user namespace appears to succeed, but the process moves to the `unprivileged_userns` profile with zero capabilities. Mapping user IDs then fails. **[Verified]** Checking only that `unshare()` succeeded would give the wrong answer.
+**AppArmor on Ubuntu 24.04.** By default, creating a user namespace appears to succeed, but the process then has no powers in it. **[Verified]** Checking only that `unshare()` succeeded would give the wrong answer, so Stanch tries to use the namespace. GitHub's 24.04 machines apply the same restriction: an uninstalled copy of Stanch is refused there, and CI checks that it exits with 71.
 
 The shipped profile follows Ubuntu's own pattern:
 
@@ -457,28 +483,29 @@ profile stanch /usr/{,local/}bin/stanch flags=(unconfined) {
 }
 ```
 
-- Installing it needs `sudo` once. Running Stanch does not.
+- `sudo make install` installs it once. Running Stanch needs no `sudo`, and Stanch refuses to run as root.
 - It matches fixed paths. The binary must be owned by root, because a user-writable path would let any program borrow the permission. A Homebrew or home-directory install on Ubuntu 24.04 will therefore exit 71.
-- Stanch never suggests disabling the system-wide restriction.
+- Stanch never suggests disabling the system-wide restriction. See [docs/install-linux.md](docs/install-linux.md).
 
-**When Stanch exits 71:** Landlock is missing, disabled or too old; namespaces or capabilities are blocked; any mount, Landlock or seccomp step fails; or a canary succeeds. Each case names the cause and the fix. No flag bypasses this.
+**When Stanch exits 71:** Landlock is missing, disabled or too old; namespaces or capabilities are blocked; any mount, Landlock or seccomp step fails; or a check before the command succeeds. Each case names the cause. No flag bypasses this. A test makes every one of about 430 setup steps fail in turn and confirms that the command never starts.
 
-### 6.3 Counting refusals on Linux [D9]
+### 6.3 Counting refusals on Linux [D9, R11]
 
-This is the hardest requirement in the brief. **The supported kernels offer no unprivileged way to ask Landlock how many accesses it refused.** Landlock audit records need ABI 7 (kernel 6.15), and reading the audit log needs elevated privileges.
+**Counting is off by default.** Both refusal fields are then null, and nothing traces the command. `--count-refusals` turns it on, and both fields then hold the same exact number.
 
-| Option | Accuracy | Cost |
+| | Default | `--count-refusals` |
 |---|---|---|
-| **A. seccomp + ptrace** (recommended) | Sees the actual result of each relevant system call | Slows file-heavy work; debuggers fail inside |
-| B. seccomp user notification | Sees attempts, not results; must guess | Lower overhead |
-| C. Always null on Linux | Honest, but omits a requested feature | None |
+| `refusal_count`, `refusal_count_min` | null, null | The exact number, twice |
+| Added time | None | 11% to 33% in tests |
+| `gdb`, `strace`, AddressSanitizer's leak check | Work | Fail, because Linux allows one tracer for each process |
+| Protection | The same | The same |
 
-With option A, seccomp stops only file and network calls, and Stanch reads their results. **The tracer only counts.** Enforcement stays with the kernel, so a counting error cannot open the sandbox. Milestone 3 begins with a prototype measuring exactness and overhead on a real `npm install` and a compile. I will bring you the numbers before building further.
+The measurements, and the reasons for this choice, are in [docs/milestone-3-refusal-counting.md](docs/milestone-3-refusal-counting.md).
 
-**Definition on Linux:** the number of traced calls that returned `EACCES`, `EPERM` or `EROFS`, plus blocked network connections. This has two consequences:
-
-- Ordinary permission errors are counted too, since the kernel does not say which layer refused.
-- Files hidden from view return "not found" and are not counted. The named sensitive directories get unreadable placeholders so that attempts on them are.
+- **Stanch never signs a partial number.** Counting only what is cheap to count would leave out file refusals, so an agent that tried to read `.env` 5,000 times could show "at least 0".
+- **The tracer only counts.** The kernel enforces every rule, so a counting error cannot open the sandbox.
+- **What is counted:** calls that open, create, change, delete, rename or run a file and fail with "permission denied", "not permitted" or "read-only"; connections refused because there is no network; and system calls that Stanch always blocks.
+- **What is not:** looking up a file's details, and paths that do not exist in the sandbox, such as `/home`. Ordinary permission errors are counted too, since the kernel does not say which layer refused.
 
 **macOS and Linux counts are not comparable.** A non-zero count is also normal, because tools often probe paths they do not need. The gate reports the count but should not fail on it by default.
 
@@ -523,13 +550,13 @@ An allowed host can still carry data out. Allowing `github.com` lets an agent pu
 | Git | Clean, dirty, untracked, renamed, no commits, no repository, worktree, submodule, LFS |
 | Containment | An escape suite: symlinks, hard links, renames, `/proc`, sockets, `.git` replacement, nested namespaces |
 | Fail-closed | Each setup step forced to fail; the command must never start |
-| Refusals | 0, 1, 1,500 and 5,000. Linux: exact. macOS: the minimum is never above the true number, and an unreadable log gives null |
+| Refusals | 0, 1, 1,500 and 5,000. Linux: exact with `--count-refusals`, and null without. macOS: the minimum is never above the true number, and an unreadable log gives null |
 | Signals | `Ctrl-C` with children, grandchildren and detached processes |
 | Cross-platform | Linux receipt verified on macOS, and the reverse |
 
 All code builds with `-std=c11 -Wall -Wextra -Werror` plus standard hardening flags. Randomness uses `getrandom()` with a `/dev/urandom` fallback, never `arc4random`.
 
-The exit-71 test runs Stanch under a test helper that makes the Landlock call report "not supported". Stanch itself contains no hidden switch for simulating this.
+The exit-71 tests run Stanch under a test tool that makes one chosen system call fail. Stanch itself contains no hidden switch for simulating this.
 
 ---
 
@@ -560,14 +587,12 @@ Every job below must pass before merging.
 | Job | Runner | What it proves |
 |---|---|---|
 | `lint` | Linux | Formatting; workflow and shell script checks (`actionlint`, `zizmor`, `shellcheck`) |
-| `build-linux` | Ubuntu 22.04 and 24.04, each on x86_64 and arm64 | Zero warnings with GCC and Clang; unit tests; OpenSSL 3.0.2 on 22.04 |
+| `build-linux` | Ubuntu 22.04 and 24.04, each on x86_64 and arm64 | Zero warnings with GCC and Clang; unit tests; OpenSSL 3.0.2 on 22.04; exit 71 without the AppArmor profile; then, installed, `selfcheck`, the Linux escape suite and every setup step failed in turn |
 | `build-macos` | Apple silicon and Intel | Zero warnings; unit tests; `selfcheck`; the macOS escape suite, refusal bursts and signal handling. One job, because Mac runners are scarce |
-| `sanitizers` | Linux and macOS | Full test suite under ASan and UBSan |
+| `sanitizers` | Linux and macOS | Full test suite under ASan and UBSan, including both sandboxes |
 | `static-analysis` | Linux | CodeQL, `clang-tidy`, GCC `-fanalyzer` |
 | `fuzz-smoke` | Linux | Each parser fuzzed for a few minutes, starting from saved inputs |
-| `containment` | Linux, from M3 | Escape suite, refusal bursts, signal handling |
-| `fail-closed` | Ubuntu 24.04 | Exit 71 with Landlock unavailable, and with the AppArmor profile absent |
-| `receipts-produce` → `receipts-cross-verify` | Linux and macOS | Each platform verifies the other's receipts and rejects tampered copies |
+| `receipts-produce` → `receipts-cross-verify` | Linux and macOS | Each platform makes receipts with real sandboxed runs. Every platform verifies all of them and rejects tampered copies |
 | `coverage` | Linux | Line and branch coverage reported; crypto, receipt and policy code must stay at or above 90% of lines |
 | `ci-ok` | Linux | Passes only if every job above passed. This is the one required check |
 
@@ -578,7 +603,7 @@ Every job below must pass before merging.
 - No automatic retries. A flaky security test is a bug to fix.
 - A test that cannot run on a platform is reported as "not run", and the support matrix must say so.
 - Sandbox tests run as a normal user, never root, because root would hide permission failures.
-- Whether GitHub's 24.04 runners enforce the same user-namespace restriction as a desktop install must be confirmed. **[To test, M3]**
+- GitHub's 24.04 runners enforce the same user-namespace restriction as a desktop install. **[Verified]**
 
 ### 9.3 Scheduled checks
 
@@ -659,9 +684,10 @@ A row changes only when a recorded test passes. Receipt handling is tested on ma
 | macOS 15 (arm64, x86_64) | Sandbox passes `selfcheck` and the escape suite |
 | macOS 27 (arm64) | Sandbox passes `selfcheck` and the escape suite |
 | macOS, other versions | Untested |
-| Ubuntu 24.04 (x86_64, arm64) | Not built |
-| Ubuntu 22.04 with HWE kernel | Not built |
-| Ubuntu 22.04 with 5.15 kernel | Planned refusal, exit 71 |
+| Ubuntu 24.04 on GitHub's machines (x86_64, arm64; kernel 7.0) | Sandbox passes `selfcheck` and the escape suite |
+| Ubuntu 22.04 on GitHub's machines (x86_64, arm64; kernel 6.8) | Sandbox passes `selfcheck` and the escape suite |
+| Ubuntu 24.04 or 22.04 on a desktop or server | Untested |
+| Ubuntu 22.04 with 5.15 kernel | Refuses with exit 71. Tested by simulation only |
 | Other Linux distributions | Untested |
 | WSL2 | Untested |
 | Claude Code, Codex, OpenCode, Gemini CLI | Untested |
@@ -686,6 +712,7 @@ All recommendations were approved on 2026-12-24, with one condition on D9.
 | **D10** | Minimum Landlock version? | ABI 3, which excludes Ubuntu 22.04's original kernel |
 | **D11** | Start CI in Milestone 1 instead of Milestone 5? | **Yes.** Each milestone is then approved on test evidence |
 | **R7** | macOS cannot give an exact refusal count (found in M2). What should the receipt say? | **Approved:** `refusal_count` is null on macOS, and the new `refusal_count_min` holds a minimum |
+| **R11** | Counting on Linux costs 11% to 33% and stops debuggers (found in M3). When should it run? | **Approved:** only with `--count-refusals`. Otherwise both fields are null. Never a partial number |
 | **D12** | Require independent code review before merging? | Yes, once there is a second maintainer. Until then, require all automated checks |
 
 The licence is **Apache-2.0**, chosen for its explicit patent grant.
@@ -699,11 +726,11 @@ The licence is **Apache-2.0**, chosen for its explicit patent grant.
 | **M0** Design | This document is approved | Review |
 | **M1** Core and crypto | Receipts sign, verify and chain; the every-byte tamper test and Git tests pass on Linux; `make ci` passes | A C compiler, `make` and `libssl-dev` on this machine. Optional: approval to create `Zarqnix/stanch`, so hosted CI can run |
 | **M2** macOS | `selfcheck` and the escape suite pass, and the refusal minimum is never above the true number **[R7]** | **A Mac, or approval to use GitHub's macOS runners** |
-| **M3** Linux | Escape suite and exit-71 tests pass; receipts verify both ways | `sudo` to install the AppArmor profile |
+| **M3** Linux | Escape suite and exit-71 tests pass; receipts from real runs verify both ways | `sudo` to install the AppArmor profile |
 | **M4** Network and MCP | No traffic escapes `none`; allowlist and MCP tests pass | None |
 | **M5** Release | Full CI matrix and a trial pre-release pass; action and tap CI pass | Approval for each repository, tag and release |
 
-The macOS crypto backend was written on Linux and is tested on GitHub's macOS runners. On any platform without a finished sandbox backend, `stanch run` and `stanch mcp` exit 71.
+The macOS crypto backend was written on Linux and is tested on GitHub's macOS runners. `stanch mcp` and `--net-allow` exit 71 on every platform until Milestone 4.
 
 ---
 

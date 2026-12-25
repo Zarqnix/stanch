@@ -47,8 +47,19 @@ jobs:
           persist-credentials: false
       - run: sudo apt-get update -q && sudo apt-get install -qy build-essential clang libssl-dev python3-cryptography
       - run: openssl version && ldd --version | sed -n 1p && uname -r
-      - run: make -j4 CC=${{ matrix.cc }} test
+      - run: make -j4 CC=${{ matrix.cc }} build/stanch
       - run: build/stanch --version
+      # Fail closed: without its AppArmor profile, nothing may run.
+      - run: tools/ci-unprofiled.sh "$OS"
+        env:
+          OS: ${{ matrix.os }}
+      - run: sudo make install
+      # A sandbox that cannot start is a failure here, never a skipped test.
+      - run: make -j4 CC=${{ matrix.cc }} test
+        env:
+          STANCH: /usr/local/bin/stanch
+          NEED_SANDBOX: 1
+      - run: stanch selfcheck
 
   # Also tests the sandbox and signs this platform's receipts. Separate jobs would
   # each need another macOS machine, and those are scarce.
@@ -95,6 +106,18 @@ jobs:
       - if: runner.os == 'macOS'
         run: tools/python-env.sh
       - run: make -j3 asan
+      # The Linux sandbox again, with an installed copy that checks its own memory.
+      # Not the step-by-step failures: the checker's own system calls get in the way.
+      - if: runner.os == 'Linux'
+        run: |
+          sudo make install BUILD=build/asan
+          stanch selfcheck
+          tests/integration/test_linux.sh
+        env:
+          STANCH: /usr/local/bin/stanch
+          NEED_SANDBOX: 1
+          SKIP_STEPS: 1
+          BUILD: ${{ github.workspace }}/build/asan
 
   static-analysis:
     runs-on: ubuntu-24.04
@@ -157,7 +180,8 @@ jobs:
           make coverage | tee coverage.txt
           { echo '### Coverage'; echo '```'; grep -E '^(lines|branches|functions):' coverage.txt; echo '```'; } >>"$GITHUB_STEP_SUMMARY"
 
-  # Each platform signs receipts, then every platform checks all of them.
+  # Each platform makes receipts with real sandboxed runs, then every platform
+  # checks all of them.
   receipts-produce:
     name: receipts-produce (${{ matrix.name }})
     strategy:
@@ -173,8 +197,11 @@ jobs:
         with:
           persist-credentials: false
       - run: sudo apt-get update -q && sudo apt-get install -qy build-essential libssl-dev
-      - run: make -j4 build/stanch build/mkreceipt
+      - run: make -j4 build/stanch
+      - run: sudo make install
       - run: tests/interop/produce.sh "receipts/${{ matrix.name }}"
+        env:
+          STANCH: /usr/local/bin/stanch
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: receipts-${{ matrix.name }}

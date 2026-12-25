@@ -439,8 +439,14 @@ one_step() {
 }
 export -f one_step
 export BUILD STANCH T
-[ "$(one_step 0)" = "0 none 0 ran" ] || die "the step tool does not work: $(cat "$T/steps/0/out")"
 total=0
+if [ -n "${SKIP_STEPS:-}" ]; then
+    echo "     setup steps were not failed in turn, as requested"
+    echo "0 none 0 ran" >"$T/steps.txt"
+    PASS=$((PASS - 1))
+elif [ "$(one_step 0)" != "0 none 0 ran" ]; then
+    die "the step tool does not work: $(cat "$T/steps/0/out")"
+fi
 while ! grep -qs " none " "$T/steps.txt" && [ "$total" -lt 2000 ]; do
     seq $((total + 1)) $((total + 60)) | xargs -P 4 -I{} bash -c 'one_step {}' >>"$T/steps.txt"
     total=$((total + 60))
@@ -448,7 +454,8 @@ done
 bad=$(awk '$2 != "none" && !($4 == "not-run" && $3 != 0) && !($4 == "ran" && $3 == 70) {
         print $2, $3, $4 }' "$T/steps.txt" | sort | uniq -c)
 tried=$(awk '$2 != "none"' "$T/steps.txt" | wc -l)
-[ "$tried" -gt 100 ] || die "only $tried steps were tried"
+[ "$tried" -gt 100 ] || [ -n "${SKIP_STEPS:-}" ] || die "only $tried steps were tried"
+ok
 if [ -n "$bad" ]; then
     die "steps whose failure did not stop the run: $(echo "$bad" | tr '\n' ';')"
 fi

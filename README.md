@@ -2,7 +2,7 @@
 
 Stanch runs AI coding agents inside an operating-system sandbox, and signs a receipt of each run that CI can check offline.
 
-> **Early development, with no release yet.** `stanch run` works on macOS. On Linux it always refuses with exit code 71, because that sandbox does not exist yet. `stanch mcp` refuses everywhere. Receipts can be verified on both.
+> **Early development, with no release yet.** `stanch run` works on macOS and Linux. `stanch mcp` and `--net-allow` are not finished, and refuse to run.
 
 ## Status
 
@@ -10,11 +10,11 @@ Stanch runs AI coding agents inside an operating-system sandbox, and signs a rec
 |---|---|
 | Receipt signing, verification, chaining and Git binding | Passes its tests on Ubuntu 22.04 and 24.04 (x86_64, arm64) and macOS 15 (Apple silicon, Intel) |
 | Sandbox: macOS Seatbelt | Passes its tests on macOS 15 (Intel, Apple silicon) and macOS 27 (Apple silicon) |
-| Sandbox: Linux namespaces and Landlock | Milestone 3 |
+| Sandbox: Linux namespaces, Landlock and seccomp | Passes its tests on GitHub's Ubuntu 22.04 and 24.04 machines (x86_64, arm64) |
 | Network rules and MCP servers | Milestone 4 |
 | Releases, GitHub Action and Homebrew | Milestone 5 |
 
-**No AI agent has been tested yet**, including Claude Code, Codex, OpenCode and Gemini CLI. Other macOS versions, other Linux distributions and WSL2 are untested too.
+**No AI agent has been tested yet**, including Claude Code, Codex, OpenCode and Gemini CLI. The Linux sandbox has not been tested on a desktop or server installation. Other macOS versions, other Linux distributions and WSL2 are untested too.
 
 ## Build
 
@@ -28,10 +28,16 @@ build/stanch --version
 
 On macOS, run `xcode-select --install` first, then `make`.
 
-## Run a command (macOS)
+On Linux, install it: Ubuntu 24.04 lets only an installed copy create a sandbox. See [docs/install-linux.md](docs/install-linux.md).
 
 ```sh
-stanch selfcheck                # about a minute: does the sandbox work on this Mac?
+sudo make install
+```
+
+## Run a command
+
+```sh
+stanch selfcheck                # does the sandbox work on this computer?
 stanch run -- make test         # run in the current Git repository, with no network
 stanch run --net=allow -- ...   # allow all network access
 ```
@@ -41,10 +47,16 @@ The command can read and write the repository, except `.env` files and files tha
 Some things do not work inside:
 
 - `git init`, `git clone` into the repository, `git config` and `git remote add`
-- `open`, `osascript` and the keychain
+- macOS: `open`, `osascript` and the keychain
+- Linux: `sudo`, anything in `/home`, `/run`, `/sys` or `/var`, and processes left running in the background
 - `--net-allow`, which is not finished and refuses to run
 
-**Refusal counts are minimums on macOS.** The system can lose reports, so a receipt says "at least this many". Accounts without administrator rights get no count.
+**Refusal counts**
+
+- **macOS:** a minimum. The system can lose reports, so a receipt says "at least this many". Accounts without administrator rights get no count.
+- **Linux:** not counted unless you add `--count-refusals`, which gives the exact number. It made commands 11% to 33% slower in tests, and `gdb`, `strace` and AddressSanitizer's leak check do not work while it is on.
+
+**On Linux, some protected names can only be dealt with afterwards.** If a command creates `.vscode`, `.git` or a similar name deep inside the repository, Stanch renames it to `<name>.stanch-blocked` when the run ends, and tells you.
 
 ## Verify a receipt
 
