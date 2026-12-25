@@ -48,6 +48,8 @@
 1. **The network stayed open on Linux.** In the first version, the Linux sandbox kept the host's whole network under `--net-allow`, so a program could connect directly and skip the proxy. The test "a direct connection must fail" found it on its first run. It is fixed, and the helper now refuses to start if a proxy is asked for while the network is open.
 2. **Runs that ended at the same moment could lose a receipt.** While one run wrote its receipt into `.stanch/`, another that was hashing the workspace could fail in Git and end with exit 70 and no receipt. The MCP test with three servers at once hit this on one machine of eight. I reproduced it here: 7 of 60 runs failed before the fix and 0 of 60 after. Hashing now skips the receipt folders, which the hash leaves out anyway, and a test repeats the situation 40 times.
 
+**After both fixes,** I ran the allowlist, MCP and Git suites side by side 12 times on each of five machine types: four Linux and the Intel Mac. None of the 180 runs failed. The nightly checks now repeat them in the same way.
+
 ---
 
 ## 3. `stanch mcp`

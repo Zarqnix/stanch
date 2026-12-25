@@ -630,7 +630,7 @@ Every job below must pass before merging.
 
 | When | Check |
 |---|---|
-| Nightly | Longer fuzzing of every parser, keeping new inputs; repeated burst and signal tests to expose timing bugs |
+| Nightly | Longer fuzzing of every parser, keeping new inputs; the sandbox, allowlist and MCP suites repeated five times on Linux and macOS, to expose failures that come and go |
 | Weekly | CodeQL, OpenSSF Scorecard, dependency updates for pinned actions |
 | Weekly | Full suite on the newest macOS and Ubuntu runner images, so an operating-system change is noticed before users report it |
 | Before each release | Boot a real 5.15 kernel in QEMU and confirm exit 71. Hosted runners use newer kernels |

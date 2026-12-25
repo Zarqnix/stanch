@@ -64,7 +64,35 @@ jobs:
           for _ in 1 2 3 4 5; do
               build/stanch selfcheck
               tests/integration/test_macos.sh
+              tests/integration/test_net.sh
+              tests/integration/test_mcp.sh
           done
+        env:
+          NEED_SANDBOX: 1
+
+  # The same on Linux, with the suites running side by side as "make test" runs them.
+  linux-repeat:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, ubuntu-22.04-arm]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: sudo apt-get update -q && sudo apt-get install -qy build-essential libssl-dev python3-cryptography
+      - run: make -j4 build/stanch build/mkreceipt build/failstep
+      - run: sudo make install
+      - run: |
+          for _ in 1 2 3 4 5; do
+              stanch selfcheck
+              tests/integration/run.sh
+          done
+        env:
+          STANCH: /usr/local/bin/stanch
+          NEED_SANDBOX: 1
 
   # Finds operating system changes before users do.
   newest-images:
