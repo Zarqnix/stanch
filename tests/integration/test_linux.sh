@@ -78,6 +78,14 @@ count() { # count <number> <shell command>
     ok
 }
 count 0 'true'
+# A command that ends at once must not be faster than the counting.
+quick=0
+for _ in $(seq 40); do
+    "$STANCH" run --count-refusals -- true >"$T/out" 2>&1
+    [ "$(field refusal_count)" = 0 ] || quick=$((quick + 1))
+done
+[ "$quick" = 0 ] || die "$quick of 40 quick commands were not counted as 0"
+ok
 count 1 'cat /etc/shadow'
 count 3 'echo x >/usr/x; mkdir /etc/y; rm -f /usr/bin/env'
 count 20 'for i in 1 2 3 4 5 6 7 8 9 10; do (cat ~/.ssh/id; cat ~/.aws/x) & done; wait'
