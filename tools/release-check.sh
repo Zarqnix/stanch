@@ -1,0 +1,24 @@
+#!/usr/bin/env bash
+# SPDX-License-Identifier: Apache-2.0
+# First step of a release: prints "version=" and "epoch=" for the later steps.
+# For a tag, it also refuses unless the tag, the code and the list of changes agree,
+# the commit is on main and its checks have passed.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+version=$(sed -n 's/^#define ST_VERSION "\(.*\)"$/\1/p' include/stanch/util.h)
+[ -n "$version" ] || { echo "cannot read the version from util.h" >&2; exit 1; }
+echo "version=$version"
+echo "epoch=$(git log -1 --format=%ct)"
+case ${GITHUB_REF:-} in
+refs/tags/*)
+    [ "$GITHUB_REF_NAME" = "v$version" ] || { echo "the tag $GITHUB_REF_NAME does not match version $version" >&2; exit 1; }
+    case $version in *dev*) echo "version $version is not for release" >&2; exit 1 ;; esac
+    grep -q "^## ${version//./\\.} " CHANGELOG.md || { echo "CHANGELOG.md has no entry for $version" >&2; exit 1; }
+    ! grep -q "^## ${version//./\\.} (not released)" CHANGELOG.md || { echo "CHANGELOG.md still says \"not released\"" >&2; exit 1; }
+    git fetch -q origin main
+    git merge-base --is-ancestor "$GITHUB_SHA" FETCH_HEAD || { echo "the tagged commit is not on main" >&2; exit 1; }
+    result=$(gh api "repos/$GITHUB_REPOSITORY/commits/$GITHUB_SHA/check-runs?check_name=ci-ok" \
+        --jq '[.check_runs[] | select(.status == "completed")] | sort_by(.completed_at) | last | .conclusion')
+    [ "$result" = success ] || { echo "ci-ok has not passed on this commit (it says: ${result:-nothing})" >&2; exit 1; }
+    ;;
+esac

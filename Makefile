@@ -43,9 +43,9 @@ LIB_OBJ := $(LIB_SRC:%.c=$(BUILD)/%.o)
 UNIT_OBJ := $(patsubst %.c,$(BUILD)/%.o,$(wildcard tests/unit/*.c))
 FUZZERS := $(patsubst tests/fuzz/%.c,%,$(wildcard tests/fuzz/fuzz_*.c))
 OWN_C := $(shell find src include tests -name '*.[ch]')
-SCRIPTS := $(shell find tests tools -name '*.sh')
+SCRIPTS := $(shell find tests tools packaging -name '*.sh')
 
-.PHONY: all install test unit integration asan clang-build fuzz-smoke lint format tidy analyze coverage \
+.PHONY: all install dist test unit integration asan clang-build fuzz-smoke lint format tidy analyze coverage \
         ci clean install-lint-tools
 .DELETE_ON_ERROR:
 
@@ -95,6 +95,13 @@ ifeq ($(UNAME),Linux)
 	  { [ -n "$(DESTDIR)" ] || apparmor_parser -r /etc/apparmor.d/stanch; }; \
 	fi
 endif
+
+# The archive of a release. The same commit gives the same bytes, so that anyone can
+# build it again and compare (DESIGN.md section 9.5). No debugging data: it would
+# make the result depend on the exact compiler.
+dist:
+	$(MAKE) BUILD=build/release OPT="-O2 -U_FORTIFY_SOURCE -D_FORTIFY_SOURCE=2" build/release/stanch
+	tools/make-archive.py build/release/stanch dist
 
 # --- Checks used by CI. Each has its own build directory, so -j is safe. ---
 
