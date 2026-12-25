@@ -636,9 +636,11 @@ Every job below must pass before merging.
 | When | Check |
 |---|---|
 | Nightly | Longer fuzzing of every parser, keeping new inputs; the sandbox, allowlist and MCP suites repeated five times on Linux and macOS, to expose failures that come and go |
-| Weekly | CodeQL, OpenSSF Scorecard, dependency updates for pinned actions |
+| Weekly | Dependency updates for pinned actions, as pull requests |
 | Weekly | Full suite on the newest macOS and Ubuntu runner images, so an operating-system change is noticed before users report it |
-| Before each release | Boot a real 5.15 kernel in QEMU and confirm exit 71. Hosted runners use newer kernels |
+| Before each release | Boot a real 5.15 kernel in QEMU and confirm exit 71, with the archive that will be published. Hosted runners use newer kernels |
+
+OpenSSF Scorecard is not used: the repository allows only actions made by GitHub, and Scorecard's is not one. `lint` refuses any other action, because a single one makes GitHub reject the whole workflow.
 
 ### 9.4 Securing the pipeline
 
@@ -660,10 +662,12 @@ A release starts from a `vX.Y.Z` tag, created only after your approval. The work
 
 ```text
 tag
-  └─► check: tag matches version and changelog; commit is on main; ci-ok passed
+  └─► check: tag matches version and changelog; commit is on main; ci-ok passed;
+  │          the "release" environment has a required reviewer
         └─► build: 4 archives (Linux and macOS, x86_64 and arm64), each built twice
               └─► compare: the two builds; Linux archives must be identical
-                    └─► test: install the real archives on fresh machines; run selfcheck
+                    └─► test: install the real archives on fresh machines; run selfcheck;
+                    │         confirm exit 71 on a real 5.15 kernel
                           └─► attest: build provenance for each archive
                                 └─► ⏸ manual approval ("release" environment)
                                       └─► publish: GitHub Release, with SHA256SUMS and an SBOM

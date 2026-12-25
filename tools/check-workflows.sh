@@ -18,6 +18,12 @@ if grep -rnE '^[^#]*uses: *[^./ ][^ ]*@' .github | grep -vE '@[0-9a-f]{40}( |$)'
     echo "every action must be pinned to a full commit SHA" >&2
     exit 1
 fi
+# The repository's settings allow only actions made by GitHub. One other action makes
+# GitHub refuse the whole workflow, without running any of its jobs.
+if grep -rnE '^[^#]*uses: *[^./ ]' .github | grep -vE 'uses: *(actions|github)/'; then
+    echo "only actions made by GitHub are allowed" >&2
+    exit 1
+fi
 # ci-ok is the only required check, so it must wait for every other job.
 python3 - <<'PY'
 import re

@@ -20,5 +20,10 @@ refs/tags/*)
     result=$(gh api "repos/$GITHUB_REPOSITORY/commits/$GITHUB_SHA/check-runs?check_name=ci-ok" \
         --jq '[.check_runs[] | select(.status == "completed")] | sort_by(.completed_at) | last | .conclusion')
     [ "$result" = success ] || { echo "ci-ok has not passed on this commit (it says: ${result:-nothing})" >&2; exit 1; }
+    # GitHub creates a missing environment by itself, with nobody to ask. Without
+    # this check, a tag could then publish without any approval.
+    approvers=$(gh api "repos/$GITHUB_REPOSITORY/environments/release" \
+        --jq '[.protection_rules[]? | select(.type == "required_reviewers") | .reviewers[]?] | length' 2>/dev/null) || approvers=0
+    [ "${approvers:-0}" -ge 1 ] 2>/dev/null || { echo "the \"release\" environment has no required reviewer, so nobody would approve this release" >&2; exit 1; }
     ;;
 esac
