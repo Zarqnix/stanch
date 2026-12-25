@@ -345,7 +345,9 @@ static bool make_plan(session *s, const st_sandbox_spec *spec, st_err *err) {
     st_strv_add(&p->settings, spec->home);
     st_strv_add(&p->settings, s->token);
     free(cwd);
-    p->no_network = policy->net == ST_NET_NONE;
+    /* With an allowlist as well: the proxy is reached through a port that the
+     * helper opens inside the empty network. */
+    p->no_network = policy->net != ST_NET_ALLOW;
     p->count = spec->count;
     st_buf_free(&ignore);
     st_buf_free(&git);

@@ -435,7 +435,7 @@ fi
 mkdir ws-tmp
 TMPDIR=$W/ws-tmp expect 71 "not blocked" "$STANCH" run -- touch tmp-ran
 [ ! -e tmp-ran ] || die "ran although a check failed"
-expect 71 "no valid plan" "$STANCH" __enter 1 1 1
+expect 71 "no valid plan" "$STANCH" __enter 1 1 1 -
 expect 71 "refused" "$STANCH" __unknown
 
 # Every step that sets up the sandbox is made to fail, one at a time. The command

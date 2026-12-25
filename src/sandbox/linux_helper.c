@@ -305,6 +305,10 @@ static int run_helper(int status, int go, int plan_fd, int door) {
         give_up(&step);
     if (!end_with_parent(&step))
         give_up(&step);
+    if (door >= 0 && !p.no_network) {
+        say('E', "a proxy was asked for, but the network is not closed");
+        return ST_EXIT_REFUSED;
+    }
     if (door >= 0) {
         /* The only way out of this network: a port here, on which a proxy outside
          * answers. A socket keeps the network it was made in, whoever holds it. */
