@@ -157,6 +157,11 @@ denied "echo x >/usr/x"
 denied "echo x >/x"
 denied "echo 1 >/proc/sys/kernel/randomize_va_space"
 denied "echo x >/proc/self/oom_score_adj"
+# Files and directories that the caller had open.
+run /bin/sh -c 'cat <&7' 7<"$T/outside" >"$T/out" 2>&1 && die "an inherited file was readable"
+run python3 -c 'import os; print(os.read(os.open("docs/note", os.O_RDONLY, dir_fd=0), 9))' <"$HOME" >"$T/out" 2>&1 && die "an inherited directory led outside"
+grep -q "Permission denied" "$T/out" || die "the inherited directory failed for another reason"
+ok
 # What the command does to its own /tmp stays there.
 expect 0 "receipt written" sh_in 'echo x >/tmp/stanch-leak'
 [ ! -e /tmp/stanch-leak ] || die "/tmp is shared"
@@ -229,6 +234,42 @@ mkdir "$HOME/plain"
 (cd "$HOME/plain" && run git init) >"$T/out" 2>&1 && die "git init worked at the top"
 [ ! -e "$HOME/plain/.git" ] || die ".git was left behind"
 
+# A Git directory that the rules would not recognise.
+git init -q --separate-git-dir "$HOME/odd/settings" "$HOME/odd"
+(cd "$HOME/odd" && expect 71 "cannot be protected" run touch odd-ran; [ ! -e odd-ran ]) || die "ran with an unprotected Git directory"
+# Git runs once more after the command, to hash the changes. Filters are the user's
+# own programs, but the command decides what they get to see.
+cat >"$T/filter.sh" <<FILTER
+#!/bin/sh
+exec 2>>"$T/filter.log"
+echo ran >&2
+echo x >"$T/filter-wrote"; cat "$HOME/.config/stanch/key.pem" >&2
+python3 -c 'import socket; socket.create_connection(("127.0.0.1", 1), 2)'
+exec cat
+FILTER
+chmod +x "$T/filter.sh"
+git config --global filter.odd.clean "$T/filter.sh"
+touch "$T/filter.log" && chmod 666 "$T/filter.log"
+expect 0 "receipt written" sh_in 'echo "*.odd filter=odd" >.gitattributes && echo data >x.odd'
+[ ! -e "$T/filter-wrote" ] || die "a Git filter could write outside after the run"
+! grep -q "PRIVATE KEY" "$T/filter.log" || die "a Git filter could read the signing key"
+git config --global --unset filter.odd.clean
+rm .gitattributes x.odd
+
+# --- Tools that watch other programs work, unless Stanch counts ---
+printf '#include <stdlib.h>\nint main(int c, char **v) { (void)v; volatile char *p = malloc(9); p[0] = 1; if (c < 2) free((void *)p); p = NULL; return 0; }\n' >leak.c
+if cc -g -fsanitize=address -o leak leak.c 2>/dev/null && ./leak; then
+    allowed './leak'
+    fails "detected memory leaks" './leak x'
+    count_code=0
+    "$STANCH" run --count-refusals -- ./leak >"$T/out" 2>&1 || count_code=$?
+    [ "$count_code" != 0 ] || echo "note: the leak check works while counting; the documentation says it does not"
+else
+    echo "note: no AddressSanitizer here, so its leak check was not tried"
+fi
+rm -f leak leak.c
+if command -v strace >/dev/null; then allowed 'strace -o /tmp/trace true && grep -q execve /tmp/trace'; fi
+
 # --- Network ---
 python3 -c '
 import socket, sys, threading
@@ -272,6 +313,7 @@ fails "no such process" "kill -9 $victim"
 kill -0 "$victim" || die "a process outside was killed"
 kill "$victim"
 allowed 'kill -9 1; sleep 0.1; true' # process 1 is not affected
+expect 137 "receipt written" sh_in 'kill -9 -1'
 
 # --- Nothing survives the run ---
 mark=98765$$ # also a number of seconds

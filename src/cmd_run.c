@@ -130,6 +130,18 @@ static int run_and_sign(const run_context *x) {
         fprintf(stderr, "stanch: %s\nstanch: the command was not run\n", err.msg);
         goto out;
     }
+    /* Git's settings are protected by name. Under another name inside the workspace,
+     * the command could change them. */
+    if (guard.common_dir && contains(x->ws, guard.common_dir) &&
+        strcmp(guard.common_dir + strlen(x->ws), "/.git") != 0) {
+        fprintf(
+            stderr,
+            "stanch: refused: the Git directory %s cannot be protected, because it is inside the "
+            "workspace and not called .git\nstanch: the command was not run\n",
+            guard.common_dir);
+        code = ST_EXIT_REFUSED;
+        goto out;
+    }
     st_git_identity(x->ws, &identity);
     st_policy_hash(x->policy, x->ws, x->home, policy_hash);
 

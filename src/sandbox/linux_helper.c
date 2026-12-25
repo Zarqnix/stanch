@@ -8,6 +8,7 @@
 #include <arpa/inet.h>
 #include <errno.h>
 #include <fcntl.h>
+#include <limits.h>
 #include <linux/capability.h>
 #include <sched.h>
 #include <signal.h>
@@ -287,16 +288,14 @@ static int run_helper(int status, int go, int plan_fd) {
     st_plan p;
     st_step step = {"", 0};
     struct stat sb;
-    const char *data = NULL;
-    if (fstat(plan_fd, &sb) == 0 && sb.st_size > 0) {
-        void *map = mmap(NULL, (size_t)sb.st_size, PROT_READ, MAP_PRIVATE, plan_fd, 0);
-        data = map == MAP_FAILED ? NULL : map;
-    }
-    if (!data || !st_plan_read(data, (size_t)sb.st_size, &p)) {
+    void *data = MAP_FAILED;
+    if (fstat(plan_fd, &sb) == 0 && sb.st_size > 0)
+        data = mmap(NULL, (size_t)sb.st_size, PROT_READ, MAP_PRIVATE, plan_fd, 0);
+    if (data == MAP_FAILED || !st_plan_read(data, (size_t)sb.st_size, &p)) {
         say('E', "the helper received no valid plan");
         return ST_EXIT_REFUSED;
     }
-    munmap((void *)(uintptr_t)data, (size_t)sb.st_size);
+    munmap(data, (size_t)sb.st_size);
     close(plan_fd);
     if (!st_ns_enter(CLONE_NEWNS | CLONE_NEWPID | CLONE_NEWIPC | CLONE_NEWUTS | CLONE_NEWCGROUP |
                          (p.no_network ? CLONE_NEWNET : 0),
@@ -354,12 +353,36 @@ static int run_git(int argc, char **argv) {
     return 127;
 }
 
+static int descriptor(const char *text) {
+    char *end;
+    long n = strtol(text, &end, 10);
+    return *end || n < 0 || n > INT_MAX ? -1 : (int)n;
+}
+
+/* Closes everything but input, output, errors and three more. */
+static bool close_others(const int keep[3]) {
+    unsigned from = 3;
+    while (true) {
+        unsigned next = ~0U; /* the lowest one to keep from here on */
+        for (int i = 0; i < 3; i++)
+            if (keep[i] >= 0 && (unsigned)keep[i] >= from && (unsigned)keep[i] < next)
+                next = (unsigned)keep[i];
+        if (next > from &&
+            syscall(436 /* close_range */, from, next == ~0U ? next : next - 1, 0) != 0)
+            return false;
+        if (next == ~0U)
+            return true;
+        from = next + 1;
+    }
+}
+
 int st_sandbox_internal(int argc, char **argv) {
     if (argc == 4 && strcmp(argv[0], "__enter") == 0) {
-        const int status = atoi(argv[1]), go = atoi(argv[2]), plan = atoi(argv[3]);
-        for (int fd = 3; fd < 1024; fd++)
-            if (fd != status && fd != go && fd != plan)
-                close(fd);
+        const int status = descriptor(argv[1]), go = descriptor(argv[2]),
+                  plan = descriptor(argv[3]);
+        /* Whatever else the caller had open would lead outside. */
+        if (!close_others((const int[]){status, go, plan}))
+            return ST_EXIT_REFUSED;
         fcntl(status, F_SETFD, FD_CLOEXEC);
         fcntl(go, F_SETFD, FD_CLOEXEC);
         fcntl(plan, F_SETFD, FD_CLOEXEC);

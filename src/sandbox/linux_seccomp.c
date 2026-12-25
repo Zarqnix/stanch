@@ -136,8 +136,8 @@ static void begin(program *p) {
 #endif
 }
 
-static int install(const program *p, unsigned long flags) {
-    struct sock_fprog prog = {.len = p->n, .filter = (struct sock_filter *)(uintptr_t)p->f};
+static int install(program *p, unsigned long flags) {
+    struct sock_fprog prog = {.len = p->n, .filter = p->f};
     return (int)syscall(SYS_seccomp, SECCOMP_SET_MODE_FILTER, flags, &prog);
 }
 
@@ -205,7 +205,7 @@ bool st_seccomp_trace(st_step *step) {
     add(&p, BPF_JMP | BPF_JEQ | BPF_K, 0, 5, SYS_sendto);
     load_argument(&p, 4);
     add(&p, BPF_JMP | BPF_JEQ | BPF_K, 0, 2, 0);
-    load(&p, offsetof(struct seccomp_data, args) + 8 * 4 + 4);
+    load(&p, offsetof(struct seccomp_data, args) + 36); /* its upper half */
     add(&p, BPF_JMP | BPF_JEQ | BPF_K, 1, 0, 0);
     result(&p, SECCOMP_RET_TRACE);
     result(&p, SECCOMP_RET_ALLOW);

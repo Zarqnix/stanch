@@ -32,7 +32,11 @@ static const char burst_script[] = "i=0; n=0; t=$3\n"
                                    "done; } 2>/dev/null\n"
                                    "echo $n; [ $n = $1 ]";
 
-static const bool on_linux = sizeof ST_BACKEND == sizeof "landlock" && ST_BACKEND[0] == 'l';
+#ifdef __linux__
+static const bool on_linux = true;
+#else
+static const bool on_linux = false;
+#endif
 
 typedef struct {
     char *root, *home, *ws, *self;
