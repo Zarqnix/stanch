@@ -44,6 +44,8 @@ def verify(data):
         raise ValueError("exact refusal count on macos")
     if None not in (exact, least) and exact < least:
         raise ValueError("refusal_count is lower than refusal_count_min")
+    if doc["platform"]["os"] == "linux" and exact != least:
+        raise ValueError("refusal counts differ on linux")
     spki = base64.b64decode(doc["public_key"], validate=True)
     if hashlib.sha256(spki).hexdigest() != doc["key_id"]:
         raise ValueError("key_id mismatch")
@@ -89,6 +91,9 @@ def vectors(out):
     (out / "invalid-wrong-key-id.json").write_bytes(sign(key, {**doc, "key_id": "d" * 64}))
     (out / "invalid-not-canonical.json").write_bytes(sign(key, doc) + b"\n")
     (out / "invalid-count-below-min.json").write_bytes(sign(key, {**doc, "refusal_count": 4999}))
+    (out / "invalid-linux-minimum.json").write_bytes(sign(key, {**doc, "refusal_count": None}))
+    (out / "valid-linux-uncounted.json").write_bytes(
+        sign(key, {**doc, "refusal_count": None, "refusal_count_min": None}))
     mac = {**doc, "platform": {**doc["platform"], "os": "macos", "backend": "seatbelt"}}
     (out / "invalid-macos-exact-count.json").write_bytes(sign(key, mac))
     (out / "valid-macos-minimum.json").write_bytes(

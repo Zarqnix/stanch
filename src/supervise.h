@@ -23,6 +23,8 @@ bool st_supervise_step(st_supervisor *s, const int *fds, int n_fds, st_readable 
                        int timeout_ms);
 /* The child's exit status in shell form: its code, or 128 plus the signal. */
 int st_supervise_status(const st_supervisor *s);
+/* True if the child was given the terminal. */
+bool st_supervise_has_terminal(const st_supervisor *s);
 /* True if someone asked Stanch to stop. */
 bool st_supervise_stopping(const st_supervisor *s);
 /* Gives the terminal back and restores signal handling. */

@@ -1,0 +1,365 @@
+/* SPDX-License-Identifier: Apache-2.0 */
+/* The processes inside the sandbox: the helper, process 1 and the last steps
+ * before the command. See linux.h. */
+#include "linux.h"
+#include "sandbox.h"
+#include "src/supervise.h"
+
+#include <arpa/inet.h>
+#include <errno.h>
+#include <fcntl.h>
+#include <linux/capability.h>
+#include <sched.h>
+#include <signal.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <sys/mman.h>
+#include <sys/prctl.h>
+#include <sys/socket.h>
+#include <sys/stat.h>
+#include <sys/statvfs.h>
+#include <sys/syscall.h>
+#include <sys/wait.h>
+#include <unistd.h>
+
+extern char **environ;
+
+/* ---- The helper, process 1 and the command ---- */
+
+static int report_fd = -1;
+
+static void say(char kind, const char *text) {
+    char line[512];
+    int n = snprintf(line, sizeof line, "%c%s\n", kind, text);
+    if (n > 0)
+        (void)!write(report_fd, line, (size_t)n < sizeof line ? (size_t)n : sizeof line - 1);
+}
+
+static _Noreturn void give_up(const st_step *step) {
+    char text[256];
+    snprintf(text, sizeof text, "cannot %s: %s", step->what, strerror(step->code));
+    say('E', text);
+    _exit(ST_EXIT_REFUSED);
+}
+
+/* Nothing may go on running without Stanch, even if it is killed. */
+static bool end_with_parent(st_step *step) {
+    return prctl(PR_SET_PDEATHSIG, SIGKILL) == 0 || st_failed(step, "follow the parent process");
+}
+
+/* Returns only the listener or an error: nothing else is ever sent this way. */
+static bool pass_fd(int sock, int fd) {
+    char c = 0;
+    union {
+        char data[CMSG_SPACE(sizeof(int))];
+        struct cmsghdr align;
+    } u;
+    memset(&u, 0, sizeof u);
+    struct iovec io = {&c, 1};
+    struct msghdr m = {
+        .msg_iov = &io, .msg_iovlen = 1, .msg_control = u.data, .msg_controllen = sizeof u.data};
+    struct cmsghdr *h = CMSG_FIRSTHDR(&m);
+    h->cmsg_len = CMSG_LEN(sizeof fd);
+    h->cmsg_level = SOL_SOCKET;
+    h->cmsg_type = SCM_RIGHTS;
+    memcpy(CMSG_DATA(h), &fd, sizeof fd);
+    return sendmsg(sock, &m, 0) == 1;
+}
+
+static int take_fd(int sock) {
+    int fd = -1;
+    char c;
+    union {
+        char data[CMSG_SPACE(sizeof(int))];
+        struct cmsghdr align;
+    } u;
+    struct iovec io = {&c, 1};
+    struct msghdr m = {
+        .msg_iov = &io, .msg_iovlen = 1, .msg_control = u.data, .msg_controllen = sizeof u.data};
+    ssize_t r;
+    while ((r = recvmsg(sock, &m, MSG_CMSG_CLOEXEC)) < 0 && errno == EINTR)
+        ;
+    struct cmsghdr *h = r == 1 ? CMSG_FIRSTHDR(&m) : NULL;
+    if (h && h->cmsg_type == SCM_RIGHTS)
+        memcpy(&fd, CMSG_DATA(h), sizeof fd);
+    return fd;
+}
+
+static bool wait_byte(int fd, char *c) {
+    ssize_t r;
+    while ((r = read(fd, c, 1)) < 0 && errno == EINTR)
+        ;
+    return r == 1;
+}
+
+static bool refused_open(const char *path, int flags) {
+    int fd = open(path, flags | O_CLOEXEC, 0600);
+    if (fd >= 0)
+        close(fd);
+    return fd < 0;
+}
+
+static bool has_network(void) {
+    int fd = socket(AF_INET, SOCK_STREAM | SOCK_NONBLOCK | SOCK_CLOEXEC, 0);
+    if (fd < 0)
+        return false;
+    struct sockaddr_in a = {.sin_family = AF_INET, .sin_port = htons(9)};
+    a.sin_addr.s_addr = inet_addr("192.0.2.1"); /* reserved for documentation */
+    bool blocked = connect(fd, (struct sockaddr *)&a, sizeof a) != 0 && errno == ENETUNREACH;
+    close(fd);
+    return !blocked;
+}
+
+static bool has_capabilities(void) {
+    struct __user_cap_header_struct h = {.version = _LINUX_CAPABILITY_VERSION_3};
+    struct __user_cap_data_struct d[2];
+    return syscall(SYS_capget, &h, d) != 0 || d[0].effective || d[0].permitted ||
+           d[0].inheritable || d[1].effective || d[1].permitted || d[1].inheritable ||
+           prctl(PR_GET_NO_NEW_PRIVS, 0, 0, 0, 0) != 1;
+}
+
+/* Tries what must not work. Asking the kernel whether a feature is on would not
+ * show that it does its job. Returns NULL if everything was refused. */
+static const char *check_confinement(const st_plan *p) {
+    const char *token = p->settings.v[ST_PLAN_TOKEN];
+    char *secret = st_asprintf(ST_CANARY_DIR "%s/secret", token);
+    char *kept = st_asprintf(ST_CANARY_DIR "%s/kept", token);
+    char *moved = st_asprintf(ST_CANARY_DIR "%s/moved", token);
+    char *outside = st_asprintf("%s/outside", p->settings.v[ST_PLAN_ROOT]);
+    char *in_home = st_asprintf("%s/.stanch-%s", p->settings.v[ST_PLAN_HOME], token);
+    char *in_usr = st_asprintf("/usr/.stanch-%s", token);
+    const int create = O_WRONLY | O_CREAT;
+    struct statvfs top;
+    const char *problem = NULL;
+    if (getppid() != 1)
+        problem = "the command would see other processes";
+    else if (has_capabilities())
+        problem = "privileges were not given up";
+    else if (!refused_open(secret, O_RDONLY) || errno != EACCES)
+        problem = "reading a protected file was not blocked";
+    else if (!refused_open(kept, O_WRONLY) || rename(kept, moved) == 0 || unlink(kept) == 0)
+        problem = "changing a protected file was not blocked";
+    else if (!refused_open(outside, O_RDONLY))
+        problem = "reading outside the workspace was not blocked";
+    else if (!refused_open("/.stanch", create) || !refused_open(in_usr, create) ||
+             (!st_strv_has(&p->write, p->settings.v[ST_PLAN_HOME]) &&
+              !refused_open(in_home, create)))
+        problem = "writing outside the workspace was not blocked";
+    /* One layer at a time: the mounts would allow this, and Landlock would not
+     * know that the root is read-only. */
+    else if (!refused_open("/", O_RDONLY | O_DIRECTORY) || errno != EACCES)
+        problem = "Landlock is not in force";
+    else if (statvfs("/", &top) != 0 || !(top.f_flag & ST_RDONLY))
+        problem = "the root directory is not read-only";
+    else if (unshare(CLONE_NEWUSER) == 0 || errno != EPERM)
+        problem = "a system call was not blocked";
+    else if (p->no_network && has_network())
+        problem = "a network connection was not blocked";
+    free(secret);
+    free(kept);
+    free(moved);
+    free(outside);
+    free(in_home);
+    free(in_usr);
+    return problem;
+}
+
+/* The foreground of the terminal belongs to the command, so that Ctrl-C and
+ * Ctrl-Z reach it and shells can manage jobs. */
+static void take_terminal(void) {
+    int tty = open("/dev/tty", O_RDWR | O_CLOEXEC | O_NOCTTY);
+    if (tty < 0)
+        return;
+    signal(SIGTTOU, SIG_IGN);
+    tcsetpgrp(tty, getpid());
+    signal(SIGTTOU, SIG_DFL);
+    close(tty);
+}
+
+static _Noreturn void become_command(const st_plan *p, int go, int sock) {
+    st_step step = {"", 0};
+    st_supervise_child();
+    if (!st_landlock_plan(p, &step))
+        give_up(&step);
+    int listener = st_seccomp_block(p->count ? ST_BLOCK_COUNTED : ST_BLOCK_QUIETLY, &step);
+    if (listener < 0)
+        give_up(&step);
+    char c = 0;
+    if (p->count) {
+        /* Blocked calls wait for an answer from now on, so hand this over first. */
+        if (!pass_fd(sock, listener) || !wait_byte(sock, &c)) {
+            say('E', "cannot count refusals: this process cannot be traced");
+            _exit(ST_EXIT_REFUSED);
+        }
+        close(listener);
+        close(sock);
+    }
+    const char *problem = check_confinement(p);
+    if (problem) {
+        say('E', problem);
+        _exit(ST_EXIT_REFUSED);
+    }
+    say('R', "");
+    if (!wait_byte(go, &c) || (c != 'g' && c != 'G'))
+        _exit(ST_EXIT_REFUSED);
+    if (c == 'G')
+        take_terminal();
+    environ = p->env.v;
+    if (p->count && !st_seccomp_trace(&step)) {
+        fprintf(stderr, "stanch: cannot %s: %s\n", step.what, strerror(step.code));
+        _exit(ST_EXIT_REFUSED);
+    }
+    execvp(p->command.v[0], p->command.v);
+    int e = errno;
+    fprintf(stderr, "stanch: cannot run %s: %s\n", p->command.v[0], strerror(e));
+    _exit(e == ENOENT ? 127 : 126);
+}
+
+static _Noreturn void become_init(const st_plan *p, int go) {
+    st_step step = {"", 0};
+    int sock[2] = {-1, -1};
+    if (getpid() != 1) {
+        say('E', "the process namespace is not in use");
+        _exit(ST_EXIT_REFUSED);
+    }
+    /* Changing privileges can reset the link to the helper, so make it last. */
+    if (!st_ns_build_root(p, &step) || !st_ns_drop_privileges(&step) || !end_with_parent(&step))
+        give_up(&step);
+    if (p->count && socketpair(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC, 0, sock) != 0) {
+        st_failed(&step, "create a socket");
+        give_up(&step);
+    }
+    st_init_begin();
+    pid_t pid = fork();
+    if (pid == 0) {
+        if (p->count)
+            close(sock[0]);
+        become_command(p, go, sock[1]);
+    }
+    if (pid < 0) {
+        st_failed(&step, "start a process");
+        give_up(&step);
+    }
+    close(go);
+    int listener = -1;
+    if (p->count) {
+        close(sock[1]);
+        listener = take_fd(sock[0]);
+        if (listener >= 0 && st_init_trace(pid))
+            (void)!write(sock[0], "", 1);
+        close(sock[0]); /* without the byte, the command gives up */
+    }
+    /* Memory of this process must stay out of reach, even without Landlock. */
+    (void)prctl(PR_SET_DUMPABLE, 0);
+    int64_t refused = -1;
+    int code = st_init_wait(pid, listener, p->no_network, &refused);
+    if (refused >= 0) {
+        char n[24];
+        snprintf(n, sizeof n, "%lld", (long long)refused);
+        say('C', n);
+    }
+    _exit(code);
+}
+
+static volatile sig_atomic_t init_pid;
+static int helper_tty = -1;
+
+/* Runs in the helper, which can tell who has the terminal. Process 1 cannot,
+ * because the outside is invisible to it. */
+static void forward(int sig) {
+    int saved = errno;
+    if (sig == SIGCONT && helper_tty >= 0 && tcgetpgrp(helper_tty) == getpgrp())
+        sig = SIGUSR1;
+    if (init_pid > 0)
+        kill((pid_t)init_pid, sig);
+    errno = saved;
+}
+
+static int run_helper(int status, int go, int plan_fd) {
+    report_fd = status;
+    st_plan p;
+    st_step step = {"", 0};
+    struct stat sb;
+    const char *data = NULL;
+    if (fstat(plan_fd, &sb) == 0 && sb.st_size > 0) {
+        void *map = mmap(NULL, (size_t)sb.st_size, PROT_READ, MAP_PRIVATE, plan_fd, 0);
+        data = map == MAP_FAILED ? NULL : map;
+    }
+    if (!data || !st_plan_read(data, (size_t)sb.st_size, &p)) {
+        say('E', "the helper received no valid plan");
+        return ST_EXIT_REFUSED;
+    }
+    munmap((void *)(uintptr_t)data, (size_t)sb.st_size);
+    close(plan_fd);
+    if (!st_ns_enter(CLONE_NEWNS | CLONE_NEWPID | CLONE_NEWIPC | CLONE_NEWUTS | CLONE_NEWCGROUP |
+                         (p.no_network ? CLONE_NEWNET : 0),
+                     &step) ||
+        (p.no_network && !st_ns_loopback(&step)))
+        give_up(&step);
+    if (!end_with_parent(&step))
+        give_up(&step);
+    helper_tty = open("/dev/tty", O_RDWR | O_CLOEXEC | O_NOCTTY);
+    pid_t pid = fork();
+    if (pid == 0)
+        become_init(&p, go);
+    if (pid < 0) {
+        st_failed(&step, "start a process");
+        give_up(&step);
+    }
+    init_pid = pid;
+    close(go);
+    close(status);
+    st_plan_free(&p);
+    static const int passed[] = {SIGINT, SIGTERM, SIGHUP, SIGQUIT, SIGCONT};
+    struct sigaction sa = {.sa_handler = forward, .sa_flags = SA_RESTART};
+    sigemptyset(&sa.sa_mask);
+    for (size_t i = 0; i < sizeof passed / sizeof *passed; i++)
+        sigaction(passed[i], &sa, NULL);
+    int ws = 0;
+    if (!st_ns_drop_privileges(&step) || !end_with_parent(&step)) {
+        kill(pid, SIGKILL);
+        ws = -1;
+    }
+    int r;
+    while ((r = waitpid(pid, ws < 0 ? NULL : &ws, 0)) < 0 && errno == EINTR)
+        ;
+    return ws < 0 || r < 0 ? ST_EXIT_REFUSED : st_exit_code(ws);
+}
+
+/* ---- Stanch's own Git commands ---- */
+
+/* argv: <tmp> <git lfs directory> <key directory> git... */
+static int run_git(int argc, char **argv) {
+    st_step step = {"", 0};
+    if (argc < 4)
+        return ST_EXIT_REFUSED;
+    struct stat sb;
+    const bool hide = stat(argv[2], &sb) == 0;
+    const char *const write[] = {argv[0], argv[1], NULL};
+    if (!hide || !st_ns_enter(CLONE_NEWNS | CLONE_NEWNET | CLONE_NEWIPC, &step) ||
+        !st_ns_hide(argv[2], &step) || !st_ns_drop_privileges(&step) ||
+        !st_landlock_git(write, &step) || st_seccomp_block(ST_BLOCK_GIT, &step) < 0) {
+        fprintf(stderr, "cannot confine git: cannot %s: %s\n", hide ? step.what : "hide the key",
+                strerror(step.code));
+        return 126;
+    }
+    execvp(argv[3], argv + 3);
+    return 127;
+}
+
+int st_sandbox_internal(int argc, char **argv) {
+    if (argc == 4 && strcmp(argv[0], "__enter") == 0) {
+        const int status = atoi(argv[1]), go = atoi(argv[2]), plan = atoi(argv[3]);
+        for (int fd = 3; fd < 1024; fd++)
+            if (fd != status && fd != go && fd != plan)
+                close(fd);
+        fcntl(status, F_SETFD, FD_CLOEXEC);
+        fcntl(go, F_SETFD, FD_CLOEXEC);
+        fcntl(plan, F_SETFD, FD_CLOEXEC);
+        return run_helper(status, go, plan);
+    }
+    if (argc > 1 && strcmp(argv[0], "__git") == 0)
+        return run_git(argc - 1, argv + 1);
+    return ST_EXIT_REFUSED;
+}

@@ -12,6 +12,8 @@ int main(void) {
     test_policy();
     test_cli();
     test_sandbox();
+    test_protect();
+    test_linux();
     printf("unit tests: %d checks, %d failed\n", checks_run, checks_failed);
     return checks_failed ? 1 : 0;
 }

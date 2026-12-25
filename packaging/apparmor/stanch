@@ -1,0 +1,15 @@
+# SPDX-License-Identifier: Apache-2.0
+# Ubuntu 24.04 lets only programs with a profile create user namespaces, which
+# Stanch needs for its sandbox. This profile gives that permission and restricts
+# nothing: the sandbox does the restricting.
+#
+# The paths must belong to root. If others could replace the file, any program
+# could use the permission.
+abi <abi/4.0>,
+include <tunables/global>
+
+profile stanch /usr/{,local/}bin/stanch flags=(unconfined) {
+  userns,
+
+  include if exists <local/stanch>
+}

@@ -2,10 +2,10 @@
 
 | | |
 |---|---|
-| Status | **Needs your decision (R11)** |
+| Status | **Option B approved on 2026-12-25** (R11) |
 | Date | 2026-12-24 |
 | Scope | The counting prototype only. The rest of the Linux sandbox has not been started |
-| Branch | [`m3-linux-sandbox`](https://github.com/Zarqnix/stanch/tree/m3-linux-sandbox), in `prototypes/m3-counting/` |
+| Branch | [`m3-linux-sandbox`](https://github.com/Zarqnix/stanch/tree/m3-linux-sandbox), in `prototypes/m3-counting/` at commit `ee4e227` (since removed) |
 | Measured on | GitHub's Ubuntu 24.04 machines, x86_64 and arm64, 4 processors each |
 
 **Summary:** the approved method (`seccomp` + `ptrace`) counts exactly, but it does not reliably stay within the 25% budget, and it stops debuggers and leak checkers from working. I recommend making it opt-in.

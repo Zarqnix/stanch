@@ -4,7 +4,8 @@
 set -euo pipefail
 ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)
 BUILD=${BUILD:-$ROOT/build}
-STANCH=$BUILD/stanch
+# On Ubuntu 24.04 only an installed Stanch can create a sandbox.
+STANCH=${STANCH:-$BUILD/stanch}
 T=$(mktemp -d "${TMPDIR:-/tmp}/stanch-it.XXXXXX")
 T=$(cd "$T" && pwd -P)
 trap 'chmod -R u+rwX "$T"; rm -rf "$T"' EXIT
@@ -32,6 +33,14 @@ expect() {
     [ "$code" = "$want" ] || die "exit $code, wanted $want: $*"
     grep -qF -- "$text" "$T/out" || die "output lacks \"$text\": $*"
     PASS=$((PASS + 1))
+}
+# True if this copy of Stanch can create a sandbox here. With NEED_SANDBOX, a
+# refusal is an error, so that CI cannot skip these tests without anyone noticing.
+has_sandbox() {
+    mkdir "$T/probe"
+    (cd "$T/probe" && "$STANCH" run -- true) >"$T/out" 2>&1 && return 0
+    [ -z "${NEED_SANDBOX:-}" ] || die "no sandbox, although one is needed here"
+    return 1
 }
 receipt() { # receipt <workspace> [mkreceipt options]
     local ws=$1

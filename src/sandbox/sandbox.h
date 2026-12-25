@@ -22,6 +22,7 @@ typedef struct {
     const char *key_dir;
     char *const *command;
     const char *git_config; /* Git settings to use in place of the user's own */
+    bool count;             /* Linux: count refusals exactly, at a cost */
 } st_sandbox_spec;
 
 typedef struct {
@@ -39,8 +40,8 @@ bool st_sandbox_run(const st_sandbox_spec *spec, st_sandbox_result *out, st_err 
 bool st_sandbox_for_git(const char *common_dir, const char *tmp, const char *key_dir,
                         st_strv *prefix, st_err *err);
 
-/* Internal entry points, run by Stanch as separate processes. */
-int st_sandbox_enter(int argc, char **argv);  /* last step before the command */
-int st_sandbox_marker(int argc, char **argv); /* triggers known refusals */
+/* Runs the parts of Stanch that need a process of their own. Their names start
+ * with "__", and argv[0] is that name. */
+int st_sandbox_internal(int argc, char **argv);
 
 #endif

@@ -35,9 +35,11 @@ Every field is required. An unknown field makes the receipt invalid.
 | `previous_receipt_hash` | SHA-256 of the previous receipt file, or null |
 | `signature` | Base64 of the 64-byte signature |
 
-If neither refusal field is null, `refusal_count` must be at least `refusal_count_min`.
+If neither refusal field is null, `refusal_count` must be at least `refusal_count_min`. On `linux`, both must be null or both must hold the same number.
 
 **What the minimum means.** macOS can drop log events without reporting it, so its receipts give a minimum instead of an exact count. A low minimum is not evidence that few operations were refused, and null is not zero.
+
+**What null means on Linux.** Refusals were not counted. Counting is exact there, but slows the command down, so it happens only with `--count-refusals`. The number covers operations that open, create, change, delete, rename or run a file, blocked connections, and system calls that Stanch always blocks. Looking up a file's details is not counted.
 
 No string may contain U+0000.
 

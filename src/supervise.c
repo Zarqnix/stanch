@@ -216,6 +216,10 @@ int st_supervise_status(const st_supervisor *s) {
     return s->status;
 }
 
+bool st_supervise_has_terminal(const st_supervisor *s) {
+    return s->tty >= 0;
+}
+
 bool st_supervise_stopping(const st_supervisor *s) {
     return s->stopping;
 }

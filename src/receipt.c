@@ -160,18 +160,24 @@ static bool check_backend(const st_json *platform, st_err *err) {
 }
 
 /* macOS can lose log events without saying so, so no exact count can be trusted
- * there. Elsewhere the exact count can never be below the minimum. */
+ * there. Linux counts exactly or not at all: a minimum on its own would hide what was
+ * left out. */
 static bool check_refusals(const st_json *doc, st_err *err) {
     const st_json *exact = st_json_get(doc, "refusal_count");
     const st_json *min = st_json_get(doc, "refusal_count_min");
-    if (exact->type == ST_NULL)
-        return true;
-    if (strcmp(st_json_cstr(st_json_get(st_json_get(doc, "platform"), "os")), "macos") == 0) {
+    const char *os = st_json_cstr(st_json_get(st_json_get(doc, "platform"), "os"));
+    const bool have_exact = exact->type != ST_NULL, have_min = min->type != ST_NULL;
+    if (have_exact && strcmp(os, "macos") == 0) {
         st_err_set(err, "refusal_count must be null on macos");
         return false;
     }
-    if (min->type != ST_NULL && exact->integer < min->integer) {
+    if (have_exact && have_min && exact->integer < min->integer) {
         st_err_set(err, "refusal_count is lower than refusal_count_min");
+        return false;
+    }
+    if (strcmp(os, "linux") == 0 &&
+        (have_exact != have_min || (have_exact && exact->integer != min->integer))) {
+        st_err_set(err, "refusal_count and refusal_count_min must be the same on linux");
         return false;
     }
     return true;

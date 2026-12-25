@@ -27,21 +27,24 @@ SANDBOX := src/sandbox/macos_seatbelt.c src/sandbox/macos_log.c
 else
 CPPFLAGS += -D_GNU_SOURCE
 CRYPTO := src/crypto/crypto_openssl.c
-LIBS := -lcrypto
-SANDBOX := src/sandbox/sandbox_none.c
+LIBS := -lcrypto -pthread
+SANDBOX := src/sandbox/linux_run.c src/sandbox/linux_helper.c src/sandbox/linux_init.c \
+           src/sandbox/linux_plan.c src/sandbox/linux_namespaces.c src/sandbox/linux_landlock.c \
+           src/sandbox/linux_seccomp.c
 LDFLAGS_ALL := -pie -Wl,-z,relro,-z,now,-z,noexecstack
 endif
 LDFLAGS_ALL += $(LDFLAGS)
 
 LIB_SRC := $(filter-out src/main.c,$(wildcard src/*.c)) src/crypto/ecdsa.c src/crypto/keystore.c \
-           $(CRYPTO) src/sandbox/refusals.c src/sandbox/seatbelt_profile.c $(SANDBOX)
+           $(CRYPTO) src/sandbox/refusals.c src/sandbox/seatbelt_profile.c \
+           src/sandbox/protect.c $(SANDBOX)
 LIB_OBJ := $(LIB_SRC:%.c=$(BUILD)/%.o)
 UNIT_OBJ := $(patsubst %.c,$(BUILD)/%.o,$(wildcard tests/unit/*.c))
 FUZZERS := $(patsubst tests/fuzz/%.c,%,$(wildcard tests/fuzz/fuzz_*.c))
 OWN_C := $(shell find src include tests -name '*.[ch]')
 SCRIPTS := $(shell find tests tools -name '*.sh')
 
-.PHONY: all test unit integration asan clang-build fuzz-smoke lint format tidy analyze coverage \
+.PHONY: all install test unit integration asan clang-build fuzz-smoke lint format tidy analyze coverage \
         ci clean install-lint-tools
 .DELETE_ON_ERROR:
 
@@ -61,13 +64,36 @@ $(BUILD)/unit_tests: $(UNIT_OBJ) $(LIB_OBJ)
 $(BUILD)/mkreceipt: $(BUILD)/tests/tools/mkreceipt.o $(LIB_OBJ)
 	$(CC) $(CFLAGS_ALL) $(LDFLAGS_ALL) $^ $(LIBS) -o $@
 
+# Linux only: makes the steps that set up a sandbox fail, one at a time.
+$(BUILD)/failstep: tests/tools/failstep.c
+	@mkdir -p $(@D)
+	$(CC) -std=c11 $(WARN) $(OPT) $< -o $@
+
+ifeq ($(UNAME),Linux)
+TEST_TOOLS := $(BUILD)/failstep
+endif
+
 unit: $(BUILD)/unit_tests
 	$(BUILD)/unit_tests
 
-integration: $(BUILD)/stanch $(BUILD)/mkreceipt
+integration: $(BUILD)/stanch $(BUILD)/mkreceipt $(TEST_TOOLS)
 	BUILD=$(abspath $(BUILD)) tests/integration/run.sh
 
 test: unit integration
+
+# "make && sudo make install". Ubuntu 24.04 needs the profile, and the file must
+# belong to root. Older AppArmor versions neither need nor understand it.
+PREFIX ?= /usr/local
+install:
+	install -d $(DESTDIR)$(PREFIX)/bin
+	install -m 0755 $(BUILD)/stanch $(DESTDIR)$(PREFIX)/bin/stanch
+ifeq ($(UNAME),Linux)
+	if [ -e /etc/apparmor.d/abi/4.0 ]; then \
+	  install -d $(DESTDIR)/etc/apparmor.d && \
+	  install -m 0644 packaging/apparmor/stanch $(DESTDIR)/etc/apparmor.d/stanch && \
+	  { [ -n "$(DESTDIR)" ] || apparmor_parser -r /etc/apparmor.d/stanch; }; \
+	fi
+endif
 
 # --- Checks used by CI. Each has its own build directory, so -j is safe. ---
 

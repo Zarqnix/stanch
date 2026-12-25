@@ -102,15 +102,17 @@ typedef struct {
     const st_git_state *git;
 } run_context;
 
-static void report_refusals(const st_sandbox_result *r) {
+static void report_refusals(const st_sandbox_result *r, bool asked) {
     if (r->refusal_count >= 0)
         fprintf(stderr, "stanch: %lld operations were refused\n", (long long)r->refusal_count);
     else if (r->refusal_count_min >= 0)
         fprintf(stderr, "stanch: at least %lld operations were refused\n",
                 (long long)r->refusal_count_min);
-    else
+    else if (strcmp(ST_BACKEND, "landlock") != 0)
         fprintf(stderr, "stanch: refused operations could not be counted, because this account "
                         "cannot read the system log or the log did not respond\n");
+    else if (asked)
+        fprintf(stderr, "stanch: refused operations could not be counted\n");
 }
 
 /* Runs the command, then signs what happened. Returns the exit code. */
@@ -139,14 +141,15 @@ static int run_and_sign(const run_context *x) {
                                   .home = x->home,
                                   .key_dir = x->key_dir,
                                   .command = x->cli->command,
-                                  .git_config = identity.p};
+                                  .git_config = identity.p,
+                                  .count = x->cli->count_refusals};
     st_sandbox_result result;
     if (!st_sandbox_run(&spec, &result, &err)) {
         fprintf(stderr, "stanch: refused: %s\nstanch: the command was not run\n", err.msg);
         code = ST_EXIT_REFUSED;
         goto out;
     }
-    report_refusals(&result);
+    report_refusals(&result, x->cli->count_refusals);
 
     if (x->git->head) {
         if (!st_git_guard_unchanged(&guard)) {

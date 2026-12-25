@@ -130,9 +130,6 @@ static void test_schema(const st_buf *good, const st_signer *k) {
     static const char *const ok[][2] = {
         {"exit_code", "255"},
         PLATFORM("linux", "landlock"),
-        {"refusal_count", "null"},
-        {"refusal_count_min", "null"},
-        {"refusal_count_min", "0"},
         {"refusal_count_min", "1500"},
         {"previous_receipt_hash", "\"" H64 "\""},
         {"timestamp_utc", "\"2028-02-29T23:59:59Z\""},
@@ -155,6 +152,9 @@ static void test_schema(const st_buf *good, const st_signer *k) {
         {"refusal_count_min", "-1"},
         {"refusal_count_min", "\"0\""},
         {"refusal_count_min", "1501"}, /* above the exact count */
+        {"refusal_count_min", "1499"}, /* on Linux both must agree */
+        {"refusal_count_min", "null"},
+        {"refusal_count", "null"},
         {"refusal_count_min", NULL},
         PLATFORM("macos", "seatbelt"), /* the count is exact */
         {"policy_hash", "null"},
@@ -230,19 +230,23 @@ void test_receipt(void) {
     in = sample();
     in.refusal_count = -1;
     in.refusal_count_min = 2;
+    /* A minimum alone is for macOS, and only Linux must refuse to sign it. */
+    CHECK(st_receipt_sign(&in, k, &tmp, &err) == (strcmp(ST_BACKEND, "seatbelt") == 0));
+    st_buf_free(&tmp);
+    in.refusal_count_min = -1;
     CHECK(st_receipt_sign(&in, k, &tmp, &err));
-    CHECK(strstr(tmp.p, "\"refusal_count\":null,\"refusal_count_min\":2,") != NULL);
+    CHECK(strstr(tmp.p, "\"refusal_count\":null,\"refusal_count_min\":null,") != NULL);
     CHECK(resigned_is_valid(&tmp, k, "platform", PLATFORM_JSON("macos", "seatbelt")));
     CHECK(resigned_is_valid(&tmp, k, "platform", PLATFORM_JSON("linux", "landlock")));
-    CHECK(resigned_is_valid(&tmp, k, "refusal_count_min", "null"));
     st_buf_free(&tmp);
+    in.refusal_count_min = 2;
     in.refusal_count = 1; /* below the minimum of 2 */
     CHECK(!st_receipt_sign(&in, k, &tmp, &err));
     st_buf_free(&tmp);
     CHECK(!valid("[]", 2));
 
     /* Fixtures made by the independent Python implementation. */
-    static const char *const fixtures[] = {"valid", "valid-macos-minimum"};
+    static const char *const fixtures[] = {"valid", "valid-macos-minimum", "valid-linux-uncounted"};
     for (size_t i = 0; i < sizeof fixtures / sizeof *fixtures; i++) {
         char *path = st_asprintf("tests/vectors/receipts/%s.json", fixtures[i]);
         CHECK(st_read_file(path, ST_RECEIPT_MAX, &tmp, &err) == ST_READ_OK);

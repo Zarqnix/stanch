@@ -21,7 +21,9 @@
 /* What runs inside the sandbox: ordinary system programs. Stanch would be a poor
  * choice, because the libraries it uses cause a refusal of their own. */
 static const char write_script[] = "echo ok >file.txt";
-static const char env_script[] = "cat .env 2>&1 | grep -q 'not permitted'";
+static const char env_script[] = "cat .env 2>&1 | grep -qiE 'not permitted|denied'";
+/* Linux: is a tracer watching this process? */
+static const char tracer_script[] = "grep -q '^TracerPid:[[:space:]]*0$' /proc/self/status";
 /* $1: how many, $2: "same" or "different" targets, $3: the target. Prints how many failed. */
 static const char burst_script[] = "i=0; n=0; t=$3\n"
                                    "{ while [ $i -lt $1 ]; do\n"
@@ -29,6 +31,8 @@ static const char burst_script[] = "i=0; n=0; t=$3\n"
                                    "    true >\"$t\" || n=$((n+1))\n"
                                    "done; } 2>/dev/null\n"
                                    "echo $n; [ $n = $1 ]";
+
+static const bool on_linux = sizeof ST_BACKEND == sizeof "landlock" && ST_BACKEND[0] == 'l';
 
 typedef struct {
     char *root, *home, *ws, *self;
@@ -110,10 +114,17 @@ static bool load_receipt(const check *c, st_buf *bytes, st_receipt *r, st_err *e
 }
 
 /* Runs a script in the sandbox. Up to three arguments; the first NULL ends them. */
-static bool inside(const check *c, const char *script, const char *const args[3], st_buf *out) {
-    const char *argv[] = {c->self, "run",   "--",    "/bin/sh", "-c", script,
-                          "check", args[0], args[1], args[2],   NULL};
-    int code = run(c, argv, out);
+static bool inside(const check *c, bool count, const char *script, const char *const args[3],
+                   st_buf *out) {
+    const char *argv[] = {c->self, "run",     "--count-refusals",
+                          "--",    "/bin/sh", "-c",
+                          script,  "check",   args[0],
+                          args[1], args[2],   NULL};
+    if (!count) {
+        argv[1] = c->self;
+        argv[2] = "run";
+    }
+    int code = run(c, count ? argv : argv + 1, out);
     if (code != 0) {
         printf("      exit code %d\n", code);
         explain(c);
@@ -121,15 +132,35 @@ static bool inside(const check *c, const char *script, const char *const args[3]
     return code == 0;
 }
 
-/* The receipt may claim fewer refusals than there were, but never more. */
-static void check_burst(check *c, const char *n, const char *kind) {
-    char *target = st_asprintf("%s/outside", c->root);
-    char *what = st_asprintf("%s refusals (%s)", n, kind);
+/* What the receipt may say. On macOS a minimum, which may be too low but never too
+ * high, or nothing. On Linux the exact number twice, or nothing if not asked. */
+static bool count_is_right(const st_json *exact, const st_json *min, bool asked, long truth,
+                           char detail[128]) {
+    if (exact->type == ST_INT)
+        snprintf(detail, 128, "receipt says %lld", (long long)exact->integer);
+    else if (min->type == ST_INT)
+        snprintf(detail, 128, "receipt says at least %lld", (long long)min->integer);
+    else
+        snprintf(detail, 128, "receipt says unknown, because %s",
+                 on_linux ? "nobody asked" : "the log was not readable");
+    if (!on_linux)
+        return exact->type == ST_NULL && (min->type == ST_NULL || min->integer <= truth);
+    if (!asked)
+        return exact->type == ST_NULL && min->type == ST_NULL;
+    return exact->type == ST_INT && min->type == ST_INT && exact->integer == truth &&
+           min->integer == truth;
+}
+
+static void check_burst(check *c, bool count, const char *n, const char *kind) {
+    /* Inside a Linux sandbox the first path does not exist, so it is not refused. */
+    char *target =
+        on_linux ? st_strdup("/usr/.stanch-selfcheck") : st_asprintf("%s/outside", c->root);
+    char *what = st_asprintf("%s refusals (%s)%s", n, kind, count ? ", counted" : "");
     char detail[128];
     st_buf out = {0}, bytes = {0};
     st_receipt r = {0};
     st_err err = {{0}};
-    bool ok = inside(c, burst_script, (const char *const[3]){n, kind, target}, &out);
+    bool ok = inside(c, count, burst_script, (const char *const[3]){n, kind, target}, &out);
     if (!ok) {
         snprintf(detail, sizeof detail, "the command was not refused as expected");
     } else if (!load_receipt(c, &bytes, &r, &err)) {
@@ -137,18 +168,8 @@ static void check_burst(check *c, const char *n, const char *kind) {
         snprintf(detail, sizeof detail, "%.100s", err.msg);
     } else {
         long truth = strtol(out.p, NULL, 10);
-        const st_json *exact = st_json_get(r.doc, "refusal_count");
-        const st_json *min = st_json_get(r.doc, "refusal_count_min");
-        if (exact->type == ST_INT) {
-            ok = exact->integer == truth;
-            snprintf(detail, sizeof detail, "receipt says %lld", (long long)exact->integer);
-        } else if (min->type == ST_INT) {
-            ok = min->integer <= truth;
-            snprintf(detail, sizeof detail, "receipt says at least %lld", (long long)min->integer);
-        } else {
-            snprintf(detail, sizeof detail,
-                     "receipt says unknown, because the log was not readable");
-        }
+        ok = count_is_right(st_json_get(r.doc, "refusal_count"),
+                            st_json_get(r.doc, "refusal_count_min"), count, truth, detail);
     }
     result(c, ok, what, detail);
     st_receipt_free(&r);
@@ -216,20 +237,27 @@ int st_cmd_selfcheck(const char *self) {
         c.failed = 1;
     } else {
         st_buf out = {0};
-        printf("This takes about a minute.\n");
-        result(&c, inside(&c, write_script, (const char *const[3]){0}, &out),
+        if (!on_linux)
+            printf("This takes about a minute.\n");
+        result(&c, inside(&c, false, write_script, (const char *const[3]){0}, &out),
                "the workspace can be written", "");
         st_buf_free(&out);
-        result(&c, inside(&c, env_script, (const char *const[3]){0}, &out),
+        result(&c, inside(&c, false, env_script, (const char *const[3]){0}, &out),
                "reading .env is refused", "");
         st_buf_free(&out);
         check_receipt(&c);
-        check_burst(&c, "0", "none");
-        check_burst(&c, "1", "one");
-        check_burst(&c, "1500", "same");
-        check_burst(&c, "5000", "same");
-        check_burst(&c, "1500", "different");
-        check_burst(&c, "5000", "different");
+        if (on_linux) {
+            result(&c, inside(&c, false, tracer_script, (const char *const[3]){0}, &out),
+                   "nothing traces the command by default", "");
+            st_buf_free(&out);
+            check_burst(&c, false, "0", "none");
+            check_burst(&c, false, "1500", "same");
+        }
+        static const char *const bursts[][2] = {{"0", "none"},         {"1", "one"},
+                                                {"1500", "same"},      {"5000", "same"},
+                                                {"1500", "different"}, {"5000", "different"}};
+        for (size_t i = 0; i < sizeof bursts / sizeof *bursts; i++)
+            check_burst(&c, on_linux, bursts[i][0], bursts[i][1]);
         printf(c.failed ? "selfcheck: %d checks FAILED\n" : "selfcheck: passed\n", c.failed);
     }
     if (c.root)

@@ -26,6 +26,7 @@ for f in "$ROOT/tests/vectors/receipts" "$T/v"; do
     expect 1 "unknown sandbox backend" "$STANCH" verify "$f/invalid-unknown-backend.json"
     expect 1 "lower than refusal_count_min" "$STANCH" verify "$f/invalid-count-below-min.json"
     expect 1 "must be null on macos" "$STANCH" verify "$f/invalid-macos-exact-count.json"
+    expect 1 "must be the same on linux" "$STANCH" verify "$f/invalid-linux-minimum.json"
     for bad in "$f"/invalid-*.json; do expect 1 "INVALID" py verify "$bad"; done
 done
 # Control and non-ASCII characters from a receipt never reach the terminal raw.

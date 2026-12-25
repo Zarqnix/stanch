@@ -190,7 +190,7 @@ static const char *canaries(const char *root, const char *token, bool net_denied
 }
 
 /* argv: <status fd> <go fd> <private root> <token> <net denied: 0|1> <command...> */
-int st_sandbox_enter(int argc, char **argv) {
+static int enter(int argc, char **argv) {
     if (argc < 6)
         return ST_EXIT_REFUSED;
     int status = atoi(argv[0]), go = atoi(argv[1]);
@@ -218,7 +218,7 @@ int st_sandbox_enter(int argc, char **argv) {
 }
 
 /* argv: <directory> <token> */
-int st_sandbox_marker(int argc, char **argv) {
+static int mark(int argc, char **argv) {
     if (argc != 2)
         return ST_EXIT_USAGE;
     for (int i = 0; i < ST_MARKERS; i++) {
@@ -553,4 +553,12 @@ bool st_sandbox_for_git(const char *common_dir, const char *tmp, const char *key
     st_strv_free(&params);
     st_buf_free(&rules);
     return true;
+}
+
+int st_sandbox_internal(int argc, char **argv) {
+    if (strcmp(argv[0], "__enter") == 0)
+        return enter(argc - 1, argv + 1);
+    if (strcmp(argv[0], "__marker") == 0)
+        return mark(argc - 1, argv + 1);
+    return ST_EXIT_REFUSED;
 }

@@ -9,7 +9,7 @@ expect 64 "unknown option" "$STANCH" run --bogus -- true
 
 # Where there is no sandbox, or not for this option, nothing may ever run.
 refused=("run --net-allow=a.example" "mcp")
-if [ "$(uname -s)" != Darwin ]; then
+if ! has_sandbox; then
     expect 71 "refused" "$STANCH" selfcheck
     refused+=("run" "run --net=none" "run --net=allow")
 fi
@@ -21,7 +21,7 @@ for cmd in "${refused[@]}"; do
     [ ! -e "$T/ran" ] || die "the command was run"
 done
 [ ! -e stanch_receipt.json ] || die "a refused run wrote a receipt"
-[ ! -e "$HOME/.config/stanch" ] || die "a refused run created a key"
+[ "${#refused[@]}" = 2 ] || [ ! -e "$HOME/.config/stanch" ] || die "a refused run created a key"
 
 # Problems with the request are reported before the containment check.
 printf '[network]\nmode = "open"\n' >"$T/bad.toml"

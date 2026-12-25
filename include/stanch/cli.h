@@ -20,6 +20,7 @@ typedef struct {
     st_strv net_allow;
     const char *chain;
     const char *policy;
+    bool count_refusals;
     char **command; /* NULL-terminated, points into argv */
     /* verify */
     const char *receipt;
