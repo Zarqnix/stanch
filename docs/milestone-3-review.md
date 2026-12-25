@@ -39,7 +39,7 @@
 |---|---|
 | Ubuntu 24.04 without the AppArmor profile | Exit 71, with a message naming AppArmor. Nothing runs and no receipt is written. CI checks this on every 24.04 job |
 | Any single setup step fails | A test tool makes each system call that builds the sandbox fail, one at a time: about 430 steps on each machine. **The command never started** |
-| Landlock missing or too old | Exit 71. Tested by making the Landlock call fail, not on a real 5.15 kernel |
+| Landlock missing or too old | Exit 71. Tested by making the Landlock call fail. Milestone 5 later confirmed it on a real 5.15 kernel |
 | Run as root, nested inside another Stanch, or with its private folder inside the workspace | Exit 71 |
 
 The step-by-step test found three real gaps, all fixed: 26 steps whose failure had been ignored, and two places where "the kernel gave no answer" was treated as "nothing to protect".

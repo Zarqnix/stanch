@@ -12,7 +12,7 @@ Stanch runs AI coding agents inside an operating-system sandbox, and signs a rec
 | Sandbox: macOS Seatbelt | Passes its tests on macOS 15 (Intel, Apple silicon) and macOS 27 (Apple silicon) |
 | Sandbox: Linux namespaces, Landlock and seccomp | Passes its tests on GitHub's Ubuntu 22.04 and 24.04 machines (x86_64, arm64) |
 | Host allowlist (`--net-allow`) and `stanch mcp` | Pass their tests on the same systems as the sandboxes |
-| Releases, GitHub Action and Homebrew | Milestone 5 |
+| Releases, GitHub Action and Homebrew | Prepared and rehearsed. Nothing is published yet |
 
 **No AI agent has been tested yet**, including Claude Code, Codex, OpenCode and Gemini CLI. The Linux sandbox has not been tested on a desktop or server installation. Other macOS versions, other Linux distributions and WSL2 are untested too.
 
@@ -60,7 +60,7 @@ Some things do not work inside:
 **Refusal counts**
 
 - **macOS:** a minimum. The system can lose reports, so a receipt says "at least this many". Accounts without administrator rights get no count.
-- **Linux:** not counted unless you add `--count-refusals`, which gives the exact number. It made commands 11% to 33% slower in tests, and `gdb`, `strace` and AddressSanitizer's leak check do not work while it is on. On macOS the option changes nothing.
+- **Linux:** not counted unless you add `--count-refusals`, which gives the exact number of refused operations. Merely looking a file up is not one of them, so an attempt that ends there is blocked but not counted. It made commands 11% to 33% slower in tests, and `gdb`, `strace` and AddressSanitizer's leak check do not work while it is on. On macOS the option changes nothing.
 
 **On Linux, some protected names can only be dealt with afterwards.** If a command creates `.vscode`, `.git` or a similar name deep inside the repository, Stanch renames it to `<name>.stanch-blocked` when the run ends, tells you, and writes no receipt for that run (exit code 70).
 

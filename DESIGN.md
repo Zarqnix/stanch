@@ -472,7 +472,7 @@ Step 3 cannot refuse the write when it happens. A program outside the sandbox th
 | Ubuntu 22.04 image on GitHub | 6.8 | 4 | **Passes** |
 | Ubuntu 24.04 image on GitHub (x86_64, arm64) | 7.0 | 8 | **Passes**, with the AppArmor profile |
 | Ubuntu 24.04 as installed, kernel 6.8 | 6.8 | 4 | Not tested as a whole. Its kernel and its AppArmor rules each pass above |
-| Ubuntu 22.04, original kernel | 5.15 | 1 | Refuses with exit 71. Tested by making the Landlock call fail, not on a real 5.15 kernel |
+| Ubuntu 22.04, original kernel | 5.15 | 1 | **Refuses** with exit 71. Tested on the real kernel in a virtual machine |
 
 **AppArmor on Ubuntu 24.04.** By default, creating a user namespace appears to succeed, but the process then has no powers in it. **[Verified]** Checking only that `unshare()` succeeded would give the wrong answer, so Stanch tries to use the namespace. GitHub's 24.04 machines apply the same restriction: an uninstalled copy of Stanch is refused there, and CI checks that it exits with 71.
 
@@ -510,7 +510,7 @@ The measurements, and the reasons for this choice, are in [docs/milestone-3-refu
 - **Stanch never signs a partial number.** Counting only what is cheap to count would leave out file refusals, so an agent that tried to read `.env` 5,000 times could show "at least 0".
 - **The tracer only counts.** The kernel enforces every rule, so a counting error cannot open the sandbox.
 - **What is counted:** calls that open, create, change, delete, rename or run a file and fail with "permission denied", "not permitted" or "read-only"; connections refused because there is no network; and system calls that Stanch always blocks.
-- **What is not:** looking up a file's details, and paths that do not exist in the sandbox, such as `/home`. Ordinary permission errors are counted too, since the kernel does not say which layer refused.
+- **What is not:** looking up a file's details, and paths that do not exist in the sandbox, such as `/home`. Some programs look a file up before they open it, and give up there. A blocked attempt to read `~/.ssh` can then be missing from the count, as with `cat` on Ubuntu 26.04. Ordinary permission errors are counted too, since the kernel does not say which layer refused.
 
 **macOS and Linux counts are not comparable.** A non-zero count is also normal, because tools often probe paths they do not need. The gate reports the count but should not fail on it by default.
 
@@ -717,12 +717,13 @@ A row changes only when a recorded test passes. Receipt handling is tested on ma
 | Platform or agent | Status |
 |---|---|
 | macOS 15 (arm64, x86_64) | Sandbox passes `selfcheck` and the escape suite |
+| macOS 26 (arm64) | Sandbox passes `selfcheck` and the escape suite |
 | macOS 27 (arm64) | Sandbox passes `selfcheck` and the escape suite |
 | macOS, other versions | Untested |
 | Ubuntu 24.04 on GitHub's machines (x86_64, arm64; kernel 7.0) | Sandbox passes `selfcheck` and the escape suite |
 | Ubuntu 22.04 on GitHub's machines (x86_64, arm64; kernel 6.8) | Sandbox passes `selfcheck` and the escape suite |
 | Ubuntu 24.04 or 22.04 on a desktop or server | Untested |
-| Ubuntu 22.04 with 5.15 kernel | Refuses with exit 71. Tested by simulation only |
+| Ubuntu 22.04 with 5.15 kernel | Refuses with exit 71, on the real kernel in a virtual machine |
 | Other Linux distributions | Untested |
 | WSL2 | Untested |
 | Claude Code, Codex, OpenCode, Gemini CLI | Untested |

@@ -15,13 +15,13 @@ The first version.
 - **`stanch selfcheck`** tests the sandbox on the computer it runs on.
 - **Exit code 71:** Stanch never runs a command that it cannot confine.
 
-**Tested on** macOS 15 (Intel and Apple silicon), macOS 27 (Apple silicon), and GitHub's Ubuntu 22.04 and 24.04 machines (x86_64 and arm64).
+**Tested on** macOS 15 (Intel and Apple silicon), macOS 26 and 27 (Apple silicon), and GitHub's Ubuntu 22.04 and 24.04 machines (x86_64 and arm64).
 
 **Not tested:** any AI agent or real MCP server, Linux desktop or server installations, other Linux distributions, and WSL2.
 
 **Known limits** are listed in [DESIGN.md](DESIGN.md). The main ones:
 
 - A receipt is a statement by whoever holds the signing key. It is tamper-evident, not proof that the machine was honest.
-- macOS receipts give a minimum number of refused operations. Linux counts them only with `--count-refusals`.
+- macOS receipts give a minimum number of refused operations. Linux counts them only with `--count-refusals`, and does not count looking a file up.
 - On macOS under `--net-allow`, Apple's `curl` and Git cannot verify the certificates of some sites.
 - On Linux, a protected name created deep in the workspace is renamed after the run, and that run gets no receipt.

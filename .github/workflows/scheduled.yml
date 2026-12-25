@@ -7,6 +7,11 @@ on:
     - cron: "17 2 * * *"
     - cron: "43 3 * * 1"
   workflow_dispatch:
+    inputs:
+      newest_only:
+        description: Only try the newest system images
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -21,6 +26,7 @@ defaults:
 
 jobs:
   fuzz:
+    if: ${{ !inputs.newest_only }}
     strategy:
       fail-fast: false
       matrix:
@@ -53,6 +59,7 @@ jobs:
 
   # Repeats the timing-sensitive macOS tests, to expose rare failures.
   macos-repeat:
+    if: ${{ !inputs.newest_only }}
     runs-on: macos-15
     timeout-minutes: 60
     steps:
@@ -72,6 +79,7 @@ jobs:
 
   # The same on Linux, with the suites running side by side as "make test" runs them.
   linux-repeat:
+    if: ${{ !inputs.newest_only }}
     strategy:
       fail-fast: false
       matrix:
