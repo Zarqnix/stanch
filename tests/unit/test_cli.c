@@ -24,7 +24,11 @@ void test_cli(void) {
     st_cli_free(&c);
     CHECK(PARSE("run", "--net-allow", "a,b", "--net-allow=c", "--", "x") && c.net_allow.n == 2);
     st_cli_free(&c);
-    CHECK(PARSE("mcp", "--", "x") && c.cmd == ST_CMD_MCP);
+    CHECK(PARSE("mcp", "--", "x") && c.cmd == ST_CMD_MCP && !c.count_refusals);
+    CHECK(PARSE("run", "--count-refusals", "--net=allow", "--", "x") && c.count_refusals);
+    CHECK(PARSE("run", "--", "x", "--count-refusals") && !c.count_refusals); /* the command's */
+    CHECK(!PARSE("run", "--count-refusals=1", "--", "x"));
+    CHECK(!PARSE("verify", "r", "--count-refusals"));
     CHECK(PARSE("verify", "r", "--allowed-key-id", H64, "--chain-root=" H64) &&
           c.allowed_key_ids.n == 1);
     st_cli_free(&c);
