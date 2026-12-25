@@ -88,7 +88,9 @@ done
 ok
 count 1 'cat /etc/shadow'
 count 3 'echo x >/usr/x; mkdir /etc/y; rm -f /usr/bin/env'
-count 20 'for i in 1 2 3 4 5 6 7 8 9 10; do (cat ~/.ssh/id; cat ~/.aws/x) & done; wait'
+# The shell opens these files itself. Some versions of cat look a file up first and
+# give up there, and look-ups are not counted.
+count 20 'for i in 1 2 3 4 5 6 7 8 9 10; do (true <~/.ssh/id; true <~/.aws/x) & done; wait'
 count 2 'python3 -c "
 import ctypes, socket
 libc = ctypes.CDLL(None); assert libc.unshare(0x10000000) == -1
