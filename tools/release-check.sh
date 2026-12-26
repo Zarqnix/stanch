@@ -26,6 +26,12 @@ refs/tags/*)
     result=$(gh api "repos/$GITHUB_REPOSITORY/commits/$commit/check-runs?check_name=ci-ok" \
         --jq '[.check_runs[] | select(.status == "completed")] | sort_by(.completed_at) | last | .conclusion')
     [ "$result" = success ] || { echo "ci-ok has not passed on this commit (it says: ${result:-nothing})" >&2; exit 1; }
+    # The code scanner must have looked at exactly this commit and have nothing open.
+    scans=$(gh api "repos/$GITHUB_REPOSITORY/code-scanning/analyses?ref=refs/heads/main&tool_name=CodeQL&per_page=100" \
+        --jq "[.[] | select(.commit_sha == \"$commit\" and .error == \"\")] | length" 2>/dev/null) || scans=0
+    [ "${scans:-0}" -ge 1 ] 2>/dev/null || { echo "the code scanner has no result for this commit on main" >&2; exit 1; }
+    alerts=$(gh api "repos/$GITHUB_REPOSITORY/code-scanning/alerts?ref=refs/heads/main&state=open&per_page=100" --jq length 2>/dev/null) || alerts=unknown
+    [ "$alerts" = 0 ] || { echo "the code scanner has open alerts (number: ${alerts:-unknown}): fix each one, or dismiss it with a reason" >&2; exit 1; }
     # GitHub creates a missing environment by itself, with nobody to ask. Without
     # this check, a tag could then publish without any approval.
     approvers=$(gh api "repos/$GITHUB_REPOSITORY/environments/release" \

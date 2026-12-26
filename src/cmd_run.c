@@ -244,9 +244,12 @@ int st_cmd_run(const st_cli *c) {
     if (!key_dir || !home) {
         st_err_set(&err, "HOME must name an existing directory");
     } else if (load_policy(c, home, &policy, &err) &&
-               (!c->chain || check_previous(c->chain, &err)) && st_git_inspect(".", &git, &err) &&
-               (ws = find_workspace(&git, home, key_dir, &err)) != NULL) {
-        if (st_sandbox_probe(&err)) {
+               (!c->chain || check_previous(c->chain, &err))) {
+        const bool have_git = st_git_find(".", &policy.write, &err);
+        if (have_git &&
+            (!st_git_inspect(".", &git, &err) || !(ws = find_workspace(&git, home, key_dir, &err))))
+            goto out;
+        if (have_git && st_sandbox_probe(&err)) {
             const run_context x = {.cli = c,
                                    .policy = &policy,
                                    .ws = ws,
@@ -260,6 +263,7 @@ int st_cmd_run(const st_cli *c) {
         }
         err.msg[0] = '\0';
     }
+out:
     if (err.msg[0])
         fprintf(stderr, "stanch: %s\n", err.msg);
     free(ws);

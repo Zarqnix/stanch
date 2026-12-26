@@ -2,14 +2,16 @@
 
 Stanch uses [semantic versioning](https://semver.org). Before 1.0, any release can change behaviour.
 
-## Unreleased
+## 0.1.0-rc.2 (2026-12-26)
 
-- **Tested on** two more systems: an Ubuntu 24.04 server with Ubuntu's own kernel (x86_64), and GitHub's Ubuntu 26.04 machine (x86_64).
-- **Tests:** `tests/agents/claude-code.sh` runs the real Claude Code inside Stanch, and a real MCP server behind it. It needs an account, so CI does not run it. No result from a real model is recorded yet.
+The first published pre-release, to try the release process itself. Use it for testing only.
 
-## 0.1.0-rc.1 (2026-12-25)
+**Security fix.** The tag `v0.1.0-rc.1` was never published, because of a way out of the sandbox that was found before its approval. It also affects every earlier build from source:
 
-A pre-release, to try the release process itself. Use it for testing only.
+- Stanch started the first `git` on `PATH`. If a folder that a command could write to came first, such as a virtual environment in the project, the command could leave a `git` there. A later `stanch run`, `mcp`, `verify` or `selfcheck` then ran it outside the sandbox. During a single run, it could make Stanch sign a wrong code fingerprint.
+- An empty part in `LD_LIBRARY_PATH`, or a project folder in it, could make Stanch load a planted library.
+
+Stanch now uses only a Git from a system folder, and gives it a `PATH` of system folders only, so that helpers such as `git-lfs` cannot be replaced either. Without such a Git it refuses to run. It loads the system's own libraries first.
 
 - **`stanch run`** confines a command to its workspace and signs a receipt of the run.
   - macOS: Seatbelt.
@@ -20,9 +22,9 @@ A pre-release, to try the release process itself. Use it for testing only.
 - **`stanch selfcheck`** tests the sandbox on the computer it runs on.
 - **Exit code 71:** Stanch never runs a command that it cannot confine.
 
-**Tested on** macOS 15 (Intel and Apple silicon), macOS 26 and 27 (Apple silicon), and GitHub's Ubuntu 22.04 and 24.04 machines (x86_64 and arm64).
+**Tested on** macOS 15 (Intel and Apple silicon) and GitHub's Ubuntu 22.04 and 24.04 machines (x86_64 and arm64). The code before the security fix also passed on macOS 26 and 27 (Apple silicon), GitHub's Ubuntu 26.04 machine (x86_64) and one Ubuntu 24.04 server (x86_64).
 
-**Not tested:** any AI agent or real MCP server, Linux desktop or server installations, other Linux distributions, and WSL2.
+**Not tested:** any AI agent with a real model, Linux desktop installations, other Linux distributions, and WSL2. `tests/agents/claude-code.sh` runs Claude Code and a real MCP server, but no result from a real model is recorded yet. Nobody independent has reviewed the code.
 
 **Known limits** are listed in [DESIGN.md](DESIGN.md). The main ones:
 
@@ -30,3 +32,4 @@ A pre-release, to try the release process itself. Use it for testing only.
 - macOS receipts give a minimum number of refused operations. Linux counts them only with `--count-refusals`, and does not count looking a file up.
 - On macOS under `--net-allow`, Apple's `curl` and Git cannot verify the certificates of some sites.
 - On Linux, a protected name created deep in the workspace is renamed after the run, and that run gets no receipt.
+- A folder that a command can write to should not be on your `PATH`. Stanch no longer uses it, but your own shell does, and would run what a command left there.

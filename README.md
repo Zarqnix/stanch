@@ -52,6 +52,8 @@ stanch mcp -- my-mcp-server     # a server on standard input and output, read-on
 
 The command can read and write the repository, except `.env` files and files that make other tools run programs, such as `.git/config`, `.git/hooks` and `.vscode/`. It cannot read the rest of your home directory. A policy file (`--policy`) can add paths and environment variables: see [DESIGN.md](DESIGN.md), section 4.3.
 
+**Keep project folders off your `PATH` where you can.** A command can leave programs in a folder that it may write to, such as `.venv/bin` or `node_modules/.bin`. Stanch never uses those folders for its own Git, but your shell does. Git, and helpers such as `git-lfs`, must be installed in a system folder like `/usr/bin` or Homebrew's.
+
 Some things do not work inside:
 
 - `git init`, `git clone` into the repository, `git config` and `git remote add`

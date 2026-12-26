@@ -9,6 +9,14 @@ typedef struct {
     char *head;     /* NULL when there are no commits yet */
 } st_git_state;
 
+/* Chooses the Git that everything below runs, never one that a command could have
+ * planted. `writable`: further folders that commands can change, or NULL. Without
+ * this call, the first use of Git makes the choice for its own repository. */
+bool st_git_find(const char *repo, const st_strv *writable, st_err *err);
+
+/* Makes an empty repository, without the user's settings. */
+bool st_git_create(const char *dir, st_err *err);
+
 /* Fails only if Git itself fails; "not a repository" is a normal result. */
 bool st_git_inspect(const char *dir, st_git_state *out, st_err *err);
 void st_git_state_free(st_git_state *g);

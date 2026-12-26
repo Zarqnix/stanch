@@ -72,6 +72,7 @@ User secrets (`.env`, SSH, cloud and GPG credentials), files outside the workspa
 | T4 | Send data out over the network | `--net=none` by default **[D5]** | Allowed hosts |
 | T5 | Plant code that Git runs later, outside the sandbox | `.git/config`, hooks and related files are write-protected | See T6 |
 | T6 | Plant code that other tools run later (`package.json`, `Makefile`, editor tasks) | Editor and agent config protected **[D7]** | Build files must stay writable. **Run builds in the sandbox too** |
+| T6a | Plant a program or library that **Stanch itself** starts later, outside the sandbox | Only a Git from a system folder; system folders only for its helpers; the system's own libraries first (section 5.4) **[R34]** | A project folder on `PATH` still lets the command plant programs that the *user* starts later |
 | T7 | Weaken the next run's policy | `stanch.toml`, `.stanch/` and receipts are write-protected | None known |
 | T8 | Steal the signing key or forge a receipt | Key is outside the workspace and invisible inside; signing happens in the parent process | A4 |
 | T9 | Escape through a local service (Docker socket, SSH agent, D-Bus) | Sockets hidden on Linux, denied on macOS | Services listening on TCP when `--net=allow` is used |
@@ -189,7 +190,7 @@ macOS does not provide a public OpenSSL for applications to link. The Security f
 | | 128 + N | Child was killed by signal N |
 | any | 64 | Bad arguments or invalid policy |
 | | 70 | The run finished, but no receipt was written: it could not be, or the command created protected files (section 6.2) |
-| | **71** | **Containment unavailable; the command was not run** |
+| | **71** | **Containment unavailable, or no trustworthy Git (section 5.4); the command was not run** |
 | | 126 / 127 | Command not executable / not found |
 | `verify` | 0 / 1 / 2 | `VALID` / `INVALID` / could not read the input |
 | `selfcheck` | 0 / 1 / 71 | Passed / failed / unsupported system |
@@ -329,6 +330,9 @@ A prototype covered a modified file, a deletion, an untracked file with a space 
 - A new file that is ignored but later added with `git add -f` causes a mismatch.
 - `.stanch/` and `stanch_receipt.json` are outside the hash, so `verify --repo` also checks that they contain nothing but receipts. Otherwise code could be hidden there.
 - **Git is itself an escape route.** Repository settings can make Git run programs. Stanch therefore runs its own post-run Git commands inside a sandbox with no network, with hooks and `fsmonitor` disabled. If `.git` or its protected files changed during the run, it does not run Git, and records `git_diff_sha256` as null.
+
+- **Which Git runs [R34].** A folder that a command can write to is often on `PATH`: a virtual environment in the project, or `node_modules/.bin` under `npm run`. Stanch therefore ignores every folder on `PATH` that is not in `/usr`, `/bin`, `/sbin` or `/opt`, that others than root can change (Homebrew's own `bin` folders are the exception), that is part of any repository, or that is inside the workspace or a path the policy makes writable. It starts Git by its full path, before the command runs, and passes only the remaining folders to it, so that a helper such as `git-lfs` comes from them too. With no such Git, Stanch refuses with exit 71. People who keep Git or `git-lfs` only in their home directory must install it in a system folder.
+- **Libraries.** `LD_LIBRARY_PATH` can name a project folder, and an empty part of it means the current one. The Linux build looks in the system's library folders first, the macOS build uses the hardened runtime, which ignores `DYLD_*`, and Git gets neither.
 
 **Checking it in CI [D2].** The brief's `verify` command checks only the receipt. On its own, an attacker could attach any valid receipt to any code (T11). This option closes the gap:
 
@@ -575,6 +579,7 @@ An allowed host can still carry data out. Allowing `github.com` lets an agent pu
 | Parsers | Fuzzing of JSON, TOML, log lines, the sandbox plan and proxy requests under ASan and UBSan |
 | Git | Clean, dirty, untracked, renamed, no commits, no repository, worktree, submodule, LFS |
 | Containment | An escape suite: symlinks, hard links, renames, `/proc`, sockets, `.git` replacement, nested namespaces |
+| Planted programs | A `git`, a Git helper and libraries left in project folders on `PATH` and `LD_LIBRARY_PATH`; none may run outside the sandbox or change a receipt |
 | Fail-closed | Each setup step forced to fail; the command must never start |
 | Refusals | 0, 1, 1,500 and 5,000. Linux: exact with `--count-refusals`, and null without. macOS: the minimum is never above the true number, and an unreadable log gives null |
 | Signals | `Ctrl-C` with children, grandchildren and detached processes |
@@ -652,6 +657,8 @@ OpenSSF Scorecard is not used: the repository allows only actions made by GitHub
 | A poisoned cache reaches a release | Release builds use no caches or artifacts from other workflows |
 | Stolen release credentials | None are stored. Release jobs use short-lived GitHub identity tokens |
 | Rules are quietly weakened | Rulesets protect `main` and `v*` tags: no force-push, no deletion, signed commits, linear history |
+| A credential or key is pushed by mistake | GitHub's secret scanning, which also blocks the push **[R36]** |
+| A dependency has a known flaw | Dependabot alerts **[R36]** |
 | Vulnerability reports have nowhere to go | `SECURITY.md` and GitHub private vulnerability reporting |
 
 **Code review [D12].** CODEOWNERS covers `src/crypto/`, `src/sandbox/`, `.github/` and `packaging/`. GitHub does not let authors approve their own pull requests, so mandatory review would block a single maintainer. Until there is a second maintainer, all checks are mandatory but independent review is not, and the documentation will say so.
@@ -663,7 +670,8 @@ A release starts from a signed `vX.Y.Z` tag, created only after your approval. T
 ```text
 tag
   └─► check: tag is signed, and matches version and changelog; commit is on main; ci-ok passed;
-  │          the "release" environment has a required reviewer
+  │          the code scanner has no open alert [R35]; the "release" environment has a
+  │          required reviewer
         └─► build: 4 archives (Linux and macOS, x86_64 and arm64), each built twice
               └─► compare: the two builds; Linux archives must be identical
                     └─► test: install the real archives on fresh machines; run selfcheck;
@@ -725,7 +733,7 @@ A row changes only when a recorded test passes. Receipt handling is tested on ma
 | Ubuntu 24.04 on GitHub's machines (x86_64, arm64; kernel 7.0) | Sandbox passes `selfcheck` and the escape suite |
 | Ubuntu 22.04 on GitHub's machines (x86_64, arm64; kernel 6.8) | Sandbox passes `selfcheck` and the escape suite |
 | Ubuntu 26.04 on GitHub's machines (x86_64) | Sandbox passes `selfcheck` and the escape suite |
-| Ubuntu 24.04 on a server (x86_64; Ubuntu's own kernel 6.8) | Sandbox passes `selfcheck` and the escape suite |
+| Ubuntu 24.04 on a server (x86_64; Ubuntu's own kernel 6.8) | Sandbox passes `selfcheck` and the escape suite, with the code before R34 |
 | Ubuntu on a desktop, and Ubuntu 22.04 on a server | Untested |
 | Ubuntu 22.04 with 5.15 kernel | Refuses with exit 71, on the real kernel in a virtual machine |
 | Other Linux distributions | Untested |
@@ -756,6 +764,8 @@ All recommendations were approved on 2026-12-24, with one condition on D9.
 | **R13** | Linux cannot refuse a protected name created deep in the workspace. What should happen? | **Approved, strict:** rename it after the run and withhold the receipt, with exit 70 |
 | **R17** | May `stanch mcp` take `--policy`? | **Approved:** for named environment variables and extra read-only paths. Nothing becomes writable |
 | **R20** | On macOS under `--net-allow`, may confined programs use the system's certificate service? | **No,** and no option opens it in v1. Apple's `curl` and Git can therefore fail to verify some sites |
+| **R34** | Which Git may Stanch run? | **Approved:** only one from a system folder, with a `PATH` of system folders only for its helpers. Otherwise refuse |
+| **R35** | Release while the code scanner has an open alert? | **No.** Fix it, or dismiss it with a written reason |
 | **D12** | Require independent code review before merging? | Yes, once there is a second maintainer. Until then, require all automated checks |
 
 The licence is **Apache-2.0**, chosen for its explicit patent grant.

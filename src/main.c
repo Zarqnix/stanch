@@ -39,7 +39,7 @@ int main(int argc, char **argv) {
         code = st_cmd_verify(&c);
         break;
     case ST_CMD_SELFCHECK:
-        code = st_cmd_selfcheck(argv[0]);
+        code = st_cmd_selfcheck();
         break;
     case ST_CMD_VERSION:
         code = version();

@@ -3,7 +3,9 @@
  * key, and checks what it did. */
 #include "sandbox/sandbox.h"
 #include "stanch/cli.h"
+#include "stanch/gitstate.h"
 #include "stanch/receipt.h"
+#include "stanch/tools.h"
 #include "supervise.h"
 
 #include <errno.h>
@@ -75,7 +77,7 @@ static int run(const check *c, const char *const *args, st_buf *out) {
             _exit(ST_EXIT_INTERNAL);
         close(p[0]);
         close(p[1]);
-        execvp(argv.v[0], argv.v);
+        execv(argv.v[0], argv.v);
         _exit(ST_EXIT_INTERNAL);
     }
     close(p[1]);
@@ -237,7 +239,6 @@ static void check_planted(check *c) {
 static bool prepare(check *c, st_err *err) {
     const char *base = getenv("TMPDIR");
     char *made = st_asprintf("%s/stanch-check-XXXXXX", base && base[0] == '/' ? base : "/tmp");
-    st_buf out = {0};
     bool ok = mkdtemp(made) != NULL && (c->root = realpath(made, NULL)) != NULL;
     free(made);
     if (ok) {
@@ -250,21 +251,20 @@ static bool prepare(check *c, st_err *err) {
         if (fd >= 0)
             close(fd);
         free(env_file);
-        ok = ok && run(c, (const char *const[]){"git", "init", "-q", NULL}, &out) == 0;
-        st_buf_free(&out);
+        ok = ok && st_git_create(c->ws, err);
     }
-    if (!ok)
+    if (!ok && !err->msg[0])
         st_err_set(err, "cannot prepare a test workspace");
     return ok;
 }
 
-int st_cmd_selfcheck(const char *self) {
+int st_cmd_selfcheck(void) {
     st_err err = {{0}};
     if (!st_sandbox_probe(&err)) {
         fprintf(stderr, "stanch: refused: %s\n", err.msg);
         return ST_EXIT_REFUSED;
     }
-    check c = {.self = strchr(self, '/') ? realpath(self, NULL) : st_strdup(self)};
+    check c = {.self = st_self_path()};
     if (!c.self || !prepare(&c, &err)) {
         fprintf(stderr, "stanch: %s\n", err.msg[0] ? err.msg : "cannot find the stanch executable");
         c.failed = 1;

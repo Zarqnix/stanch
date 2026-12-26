@@ -357,15 +357,37 @@ static bool known_before(const st_shields *before, const st_shield *s) {
     return false;
 }
 
+/* Renames, but fails with EEXIST rather than replace anything. */
+static bool rename_to_free(const char *path, const char *to) {
+#ifdef __APPLE__
+    if (renamex_np(path, to, RENAME_EXCL) == 0)
+        return true;
+    if (errno != ENOTSUP)
+        return false;
+#else
+    if (renameat2(AT_FDCWD, path, AT_FDCWD, to, RENAME_NOREPLACE) == 0)
+        return true;
+    if (errno != EINVAL)
+        return false;
+#endif
+    /* This file system cannot do both in one step. */
+    struct stat sb;
+    if (lstat(to, &sb) == 0) {
+        errno = EEXIST;
+        return false;
+    }
+    return errno == ENOENT && rename(path, to) == 0;
+}
+
 static bool set_aside(const char *path) {
     for (int i = 0; i < 1000; i++) {
         char *to = i ? st_asprintf("%s" BLOCKED_SUFFIX "-%d", path, i)
                      : st_asprintf("%s" BLOCKED_SUFFIX, path);
-        struct stat sb;
-        bool is_free = lstat(to, &sb) != 0 && errno == ENOENT;
-        bool done = is_free && rename(path, to) == 0;
+        const bool done = rename_to_free(path, to);
+        const int why = errno;
         free(to);
-        if (is_free)
+        errno = why;
+        if (done || why != EEXIST)
             return done;
     }
     return false;

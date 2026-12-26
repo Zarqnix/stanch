@@ -78,4 +78,14 @@ The nightly workflow also tries the newest systems. This was its first run.
 | **R24** | Publish a first pre-release, `v0.1.0-rc.1` | Approved, as a trial of signing, attesting and publishing |
 | **R25** | Should `--count-refusals` also count look-ups? | No. It stays a documented limit |
 
+**After the first tag**
+
+| ID | Decision | Result |
+|---|---|---|
+| **R33** | Publish `v0.1.0-rc.1`? | **Rejected.** Before approval, a way out of the sandbox was found: Stanch could run a `git` that a command had planted on `PATH`. The code scanner had shown an alert at that place since 24 December, and I had not read it. The tag stays, unpublished |
+| **R34** | Which Git may Stanch run? | Only one from a system folder, and only system folders on its `PATH`. Details in DESIGN.md, section 5.4 |
+| **R35** | Refuse a release while the code scanner has an open alert? | Yes. The release workflow checks this first |
+| **R36** | Turn on secret scanning, push blocking and Dependabot alerts? | Yes. Done |
+| **R37** | Release `v0.1.0-rc.2` in the same way? | Approved, once `ci-ok` is green |
+
 **A note on R23.** I had recommended an approver whose account I cannot use. The reviewer is the account that I also work through, so the approval is a deliberate pause. It relies on me leaving that step to you.

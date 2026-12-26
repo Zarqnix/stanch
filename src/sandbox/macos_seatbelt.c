@@ -5,6 +5,7 @@
 #include "seatbelt_profile.h"
 #include "src/net/proxy.h"
 #include "src/supervise.h"
+#include "stanch/tools.h"
 
 #include <arpa/inet.h>
 #include <dlfcn.h>
@@ -13,7 +14,6 @@
 #include <ftw.h>
 #include <libproc.h>
 #include <limits.h>
-#include <mach-o/dyld.h>
 #include <mach/mach_time.h>
 #include <signal.h>
 #include <stdio.h>
@@ -234,15 +234,6 @@ static int mark(int argc, char **argv) {
 
 /* ---- Launching ---- */
 
-static char *self_path(void) {
-    uint32_t n = 0;
-    _NSGetExecutablePath(NULL, &n);
-    char *raw = st_malloc(n + 1);
-    char *real = _NSGetExecutablePath(raw, &n) == 0 ? realpath(raw, NULL) : NULL;
-    free(raw);
-    return real;
-}
-
 /* Resolves links in the longest part of the path that exists. */
 static char *resolve(const char *path) {
     char *real = realpath(path, NULL);
@@ -404,7 +395,7 @@ bool st_sandbox_run(const st_sandbox_spec *spec, st_sandbox_result *out, st_err 
     const bool proxied = spec->policy->net == ST_NET_ALLOWLIST;
     st_proxy proxy = {.pid = -1, .report = -1};
     int proxy_port = 0, listener = -1;
-    char *key_dir = resolve(spec->key_dir), *self = self_path();
+    char *key_dir = resolve(spec->key_dir), *self = st_self_path();
     const time_t began = time(NULL);
 
     if (!self) {

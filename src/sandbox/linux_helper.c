@@ -366,7 +366,7 @@ static int run_git(int argc, char **argv) {
                 strerror(step.code));
         return 126;
     }
-    execvp(argv[3], argv + 3);
+    execv(argv[3], argv + 3); /* a full path, chosen before the command ran */
     return 127;
 }
 

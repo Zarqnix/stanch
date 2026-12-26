@@ -15,6 +15,7 @@ int main(void) {
     test_protect();
     test_linux();
     test_proxy();
+    test_tools();
     printf("unit tests: %d checks, %d failed\n", checks_run, checks_failed);
     return checks_failed ? 1 : 0;
 }

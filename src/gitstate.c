@@ -2,6 +2,7 @@
 #include "stanch/gitstate.h"
 #include "src/crypto/crypto.h"
 #include "stanch/receipt.h"
+#include "stanch/tools.h"
 
 #include <errno.h>
 #include <fcntl.h>
@@ -21,18 +22,51 @@ extern char **environ;
 
 static const st_strv *confine_prefix;
 static const char *confine_tmp;
+static char *git_file, *git_dirs; /* the Git to run, and the PATH for its helpers */
 
 void st_git_confine(const st_strv *prefix, const char *tmp) {
     confine_prefix = prefix;
     confine_tmp = tmp;
 }
 
-/* Drops every GIT_* variable, so the caller's environment cannot redirect Git,
- * then switches off features that would let stored data change the answer. */
+bool st_git_find(const char *repo, const st_strv *writable, st_err *err) {
+    st_strv workspaces = {0};
+    st_tools_add_workspace(&workspaces, ".");
+    st_tools_add_workspace(&workspaces, repo);
+    for (size_t i = 0; writable && i < writable->n; i++)
+        st_tools_add_workspace(&workspaces, writable->v[i]);
+    char *file = NULL, *dirs = NULL;
+    bool ok = st_tools_find("git", getenv("PATH"), &workspaces, &file, &dirs);
+    st_strv_free(&workspaces);
+    if (!ok) {
+        st_err_set(err, "found no Git in a system folder on PATH, such as /usr/bin. Stanch does "
+                        "not run a Git from a folder that a command could have changed");
+        return false;
+    }
+    free(git_file);
+    free(git_dirs);
+    git_file = file;
+    git_dirs = dirs;
+    return true;
+}
+
+static bool dropped(const char *variable) {
+    /* GIT_* could redirect Git. The others could make it load or start other programs. */
+    static const char *const prefixes[] = {"GIT_",  "LC_ALL=",        "PATH=", "LD_",
+                                           "DYLD_", "DEVELOPER_DIR=", NULL};
+    for (const char *const *p = prefixes; *p; p++)
+        if (strncmp(variable, *p, strlen(*p)) == 0)
+            return true;
+    return false;
+}
+
+/* Leaves out what would let the caller's environment or stored data change what
+ * Git runs or answers. */
 static void build_env(st_strv *env, const char *const *extra) {
     for (char **e = environ; *e; e++)
-        if (strncmp(*e, "GIT_", 4) != 0 && strncmp(*e, "LC_ALL=", 7) != 0)
+        if (!dropped(*e))
             st_strv_add(env, *e);
+    st_strv_take(env, st_asprintf("PATH=%s", git_dirs));
     st_strv_add(env, "LC_ALL=C");
     st_strv_add(env, "GIT_TERMINAL_PROMPT=0");
     st_strv_add(env, "GIT_OPTIONAL_LOCKS=0");
@@ -50,10 +84,12 @@ static int run_git(const char *repo, const char *const *extra_env, const char *c
         "-c", "core.hooksPath=/dev/null",  "-c", "core.fsmonitor=false",
         "-c", "core.untrackedCache=false", "-c", "core.splitIndex=false",
         NULL};
+    if (!git_file && !st_git_find(repo, NULL, err))
+        return -1;
     st_strv argv = {0}, env = {0};
     for (size_t i = 0; confine_prefix && i < confine_prefix->n; i++)
         st_strv_add(&argv, confine_prefix->v[i]);
-    st_strv_add(&argv, "git");
+    st_strv_add(&argv, git_file);
     st_strv_add(&argv, "-C");
     st_strv_add(&argv, repo);
     for (const char *const *a = fixed; *a; a++)
@@ -74,7 +110,7 @@ static int run_git(const char *repo, const char *const *extra_env, const char *c
         for (int fd = 3; fd < 256; fd++)
             close(fd);
         environ = env.v;
-        execvp(argv.v[0], argv.v);
+        execv(argv.v[0], argv.v);
         _exit(127);
     }
     st_strv_free(&argv);
@@ -131,7 +167,7 @@ static int run_git(const char *repo, const char *const *extra_env, const char *c
     if (w == pid && WIFEXITED(ws) && !too_big && !io_error)
         status = WEXITSTATUS(ws);
     if (status == 127) {
-        st_err_set(err, "git is not installed or could not be started");
+        st_err_set(err, "git could not be started");
         status = -1;
     } else if (too_big) {
         st_err_set(err, "git produced too much output");
@@ -164,6 +200,13 @@ static char *git_line(const char *repo, const char *const *env, const char *cons
 
 static bool is_object_id(const char *s) {
     return st_is_hex(s, 40) || st_is_hex(s, 64);
+}
+
+bool st_git_create(const char *dir, st_err *err) {
+    static const char *const env[] = {"GIT_CONFIG_GLOBAL=/dev/null", "GIT_CONFIG_NOSYSTEM=1", NULL};
+    char *said = git_line(dir, env, ARGS("init", "-q", "--template="), err);
+    free(said);
+    return said != NULL;
 }
 
 bool st_git_inspect(const char *dir, st_git_state *out, st_err *err) {

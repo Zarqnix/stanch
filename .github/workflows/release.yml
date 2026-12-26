@@ -27,6 +27,7 @@ jobs:
       actions: read # the release environment's rules
       contents: read
       checks: read
+      security-events: read # open alerts of the code scanner
     outputs:
       version: ${{ steps.facts.outputs.version }}
       epoch: ${{ steps.facts.outputs.epoch }}

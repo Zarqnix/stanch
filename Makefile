@@ -23,6 +23,9 @@ ifeq ($(UNAME),Darwin)
 CPPFLAGS += -D_DARWIN_C_SOURCE
 CRYPTO := src/crypto/crypto_apple.c
 LIBS := -framework Security -framework CoreFoundation
+# The hardened runtime ignores DYLD_*, which could name libraries to load. The
+# sanitizers need a library of their own, which it would refuse.
+HARDEN = $(if $(findstring sanitize,$(CFLAGS)),,codesign --force --sign - --options runtime $@)
 SANDBOX := src/sandbox/macos_seatbelt.c src/sandbox/macos_log.c
 else
 CPPFLAGS += -D_GNU_SOURCE
@@ -31,7 +34,10 @@ LIBS := -lcrypto -pthread
 SANDBOX := src/sandbox/linux_run.c src/sandbox/linux_helper.c src/sandbox/linux_init.c \
            src/sandbox/linux_plan.c src/sandbox/linux_namespaces.c src/sandbox/linux_landlock.c \
            src/sandbox/linux_seccomp.c
-LDFLAGS_ALL := -pie -Wl,-z,relro,-z,now,-z,noexecstack
+# The system's libraries come first, whatever LD_LIBRARY_PATH says: an empty part of
+# it means the current folder, where a command could have left a libcrypto of its own.
+LIB_DIRS := /usr/lib/x86_64-linux-gnu:/usr/lib/aarch64-linux-gnu:/usr/lib64:/usr/lib
+LDFLAGS_ALL := -pie -Wl,-z,relro,-z,now,-z,noexecstack -Wl,--disable-new-dtags,-rpath,$(LIB_DIRS)
 endif
 LDFLAGS_ALL += $(LDFLAGS)
 
@@ -57,6 +63,7 @@ $(BUILD)/%.o: %.c
 
 $(BUILD)/stanch: $(BUILD)/src/main.o $(LIB_OBJ)
 	$(CC) $(CFLAGS_ALL) $(LDFLAGS_ALL) $^ $(LIBS) -o $@
+	$(HARDEN)
 
 $(BUILD)/unit_tests: $(UNIT_OBJ) $(LIB_OBJ)
 	$(CC) $(CFLAGS_ALL) $(LDFLAGS_ALL) $^ $(LIBS) -o $@
