@@ -80,7 +80,7 @@ jobs:
       - run: tools/python-env.sh
       - run: make -j3 test
       - run: build/stanch --version
-      - run: build/stanch selfcheck
+      - run: tools/selfcheck-crowd.sh build/stanch
       - run: tools/ci-standard-account.sh
       - run: tests/interop/produce.sh "receipts/${{ matrix.name }}"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

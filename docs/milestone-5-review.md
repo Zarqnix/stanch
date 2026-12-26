@@ -88,4 +88,6 @@ The nightly workflow also tries the newest systems. This was its first run.
 | **R36** | Turn on secret scanning, push blocking and Dependabot alerts? | Yes. Done |
 | **R37** | Release `v0.1.0-rc.2` in the same way? | Approved, once `ci-ok` is green |
 
+**Found while preparing `v0.1.0-rc.2`:** macOS receipts broke the R7 rule that the minimum is never above the true number. On busy Macs, 18 of 61 self-checks of the normal build failed, with counts up to twice the truth. The Milestone 2 tests had only ever run one command at a time. The cause was the saved log, which returned some events twice.
+
 **A note on R23.** I had recommended an approver whose account I cannot use. The reviewer is the account that I also work through, so the approval is a deliberate pause. It relies on me leaving that step to you.

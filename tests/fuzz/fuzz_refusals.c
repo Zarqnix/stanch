@@ -17,7 +17,15 @@ int LLVMFuzzerTestOneInput(const uint8_t *data, size_t n) {
     st_refusal_feed(&r2, &t2, &f, p + half, n - half);
     if (t1.count != t2.count || t1.count < 0 || st_refusal_markers(&t1) != st_refusal_markers(&t2))
         abort();
-    st_buf_free(&r1.line);
-    st_buf_free(&r2.line);
+    /* Reading everything again must add nothing. */
+    const int64_t before = t1.count;
+    st_refusal_feed(&r1, &t1, &f, "\n", 1);
+    const int64_t once = t1.count;
+    st_refusal_feed(&r1, &t1, &f, p, n);
+    st_refusal_feed(&r1, &t1, &f, "\n", 1);
+    if (once < before || t1.count != once)
+        abort();
+    st_refusal_reader_free(&r1);
+    st_refusal_reader_free(&r2);
     return 0;
 }

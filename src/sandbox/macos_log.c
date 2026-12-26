@@ -112,7 +112,7 @@ bool st_live_log_complete(const st_live_log *l) {
 st_refusal_tally st_live_log_stop(st_live_log *l) {
     st_refusal_tally t = l->tally;
     end_log(l->pid, l->fd);
-    st_buf_free(&l->reader.line);
+    st_refusal_reader_free(&l->reader);
     free(l);
     return t;
 }
@@ -148,7 +148,7 @@ void st_saved_log_read(const st_refusal_filter *f, time_t began, st_refusal_tall
             st_refusal_feed(&reader, &t, f, b, (size_t)r);
         }
         end_log(pid, fd);
-        st_buf_free(&reader.line);
+        st_refusal_reader_free(&reader);
         /* Each reading is a true minimum, so the highest is as well. */
         if (st_refusal_markers(&t) >= st_refusal_markers(out) && t.count >= out->count)
             *out = t;

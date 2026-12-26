@@ -405,6 +405,7 @@ A chain detects edited or removed links in the middle. It cannot reveal that a u
 - Each run has a random tag, so only its own refusals are counted.
 - Repeated refusals arrive as one line plus "N duplicate reports", which is added to the count.
 - Stanch reads both the live log and the saved log, and uses the higher number. It does not add them, because they describe the same events.
+- When the Mac is busy, the saved log can return an event twice, with the same time and thread. Stanch counts it once. Before `0.1.0-rc.2` it counted both, so that a receipt could claim more refusals than there were. One self-check on its own never showed this, so CI runs four at the same time.
 - After the command ends, Stanch causes marker refusals. A log that shows no marker is not trusted. If neither log shows one, the minimum is null.
 - A standard (non-administrator) account cannot read the log, so its minimum is null.
 
@@ -632,6 +633,7 @@ Every job below must pass before merging.
 **Rules for tests**
 
 - No automatic retries. A flaky security test is a bug to fix.
+- A test that hangs fails after a time limit and shows where it was waiting. One such hang is known and is not Stanch's: on macOS, AddressSanitizer can lock itself up when a program starts another one while a system thread asks for memory. Released builds do not contain AddressSanitizer.
 - A test that cannot run on a platform is reported as "not run", and the support matrix must say so.
 - Sandbox tests run as a normal user, never root, because root would hide permission failures.
 - GitHub's 24.04 runners enforce the same user-namespace restriction as a desktop install. **[Verified]**

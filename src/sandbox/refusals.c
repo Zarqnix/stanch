@@ -2,6 +2,7 @@
 #include "refusals.h"
 #include "stanch/json.h"
 
+#include <stdlib.h>
 #include <string.h>
 
 #define MAX_LINE ((size_t)64 * 1024)
@@ -21,7 +22,42 @@ static int64_t weight(const char *msg) {
     return strncmp(p, " duplicate report", 17) == 0 ? n : 0;
 }
 
-void st_refusal_line(st_refusal_tally *t, const st_refusal_filter *f, const char *line, size_t n) {
+static struct st_refusal_event *find(const st_refusal_seen *s, int64_t when, int64_t thread) {
+    uint64_t h = ((uint64_t)when ^ (uint64_t)thread << 40) * UINT64_C(0x9e3779b97f4a7c15);
+    size_t i = (size_t)(h >> 32) & (s->room - 1);
+    while (s->slot[i].used && (s->slot[i].when != when || s->slot[i].thread != thread))
+        i = (i + 1) & (s->room - 1);
+    return &s->slot[i];
+}
+
+/* Remembers an event. False if it was there already. One thread cannot report two
+ * refusals at the same instant. If it ever did, the count would only be lower. */
+static bool is_new(st_refusal_seen *s, int64_t when, int64_t thread) {
+    if (2 * (s->n + 1) > s->room) {
+        st_refusal_seen bigger = {.n = s->n, .room = s->room ? 2 * s->room : 256};
+        bigger.slot = st_calloc(bigger.room, sizeof *bigger.slot);
+        for (size_t i = 0; i < s->room; i++)
+            if (s->slot[i].used)
+                *find(&bigger, s->slot[i].when, s->slot[i].thread) = s->slot[i];
+        free(s->slot);
+        *s = bigger;
+    }
+    struct st_refusal_event *e = find(s, when, thread);
+    if (e->used)
+        return false;
+    *e = (struct st_refusal_event){.when = when, .thread = thread, .used = true};
+    s->n++;
+    return true;
+}
+
+void st_refusal_reader_free(st_refusal_reader *r) {
+    st_buf_free(&r->line);
+    free(r->seen.slot);
+    *r = (st_refusal_reader){0};
+}
+
+void st_refusal_line(st_refusal_tally *t, st_refusal_seen *seen, const st_refusal_filter *f,
+                     const char *line, size_t n) {
     static const char kext[] = "/Sandbox";
     st_err err;
     st_json *doc = n ? st_json_parse(line, n, &err) : NULL;
@@ -48,7 +84,11 @@ void st_refusal_line(st_refusal_tally *t, const st_refusal_filter *f, const char
             if (digit[0] == '.' && digit[1] >= '0' && digit[1] < '0' + ST_MARKERS)
                 t->marker[digit[1] - '0'] = true;
         } else if (when->integer >= f->since) {
-            t->count += weight(msg);
+            const st_json *thread = st_json_get(doc, "threadID");
+            const int64_t w = weight(msg);
+            if (w > 0 &&
+                is_new(seen, when->integer, thread && thread->type == ST_INT ? thread->integer : 0))
+                t->count += w;
         }
     }
     st_json_free(doc);
@@ -66,7 +106,7 @@ void st_refusal_feed(st_refusal_reader *r, st_refusal_tally *t, const st_refusal
         if (!nl)
             return;
         if (!r->skipping)
-            st_refusal_line(t, f, r->line.p, r->line.len);
+            st_refusal_line(t, &r->seen, f, r->line.p, r->line.len);
         r->line.len = 0;
         r->skipping = false;
         data += part + 1;

@@ -15,20 +15,34 @@ typedef struct {
     int64_t since;     /* ignore anything older than this Mach time */
 } st_refusal_filter;
 
-/* One reading of the log. It can miss events but never invents them. */
+/* One reading of the log. It can miss events but never counts one twice. */
 typedef struct {
     int64_t count;
     bool marker[ST_MARKERS];
 } st_refusal_tally;
 
-/* Adds one line of `log --style ndjson` output to the tally. */
-void st_refusal_line(st_refusal_tally *t, const st_refusal_filter *f, const char *line, size_t n);
+/* The events counted so far in one reading. A busy Mac's `log show` can return the
+ * same event twice, with the same time and thread. */
+typedef struct {
+    struct st_refusal_event {
+        int64_t when, thread;
+        bool used;
+    } *slot;
+    size_t n, room; /* room is a power of two */
+} st_refusal_seen;
+
+/* Adds one line of `log --style ndjson` output to the tally, unless it repeats an
+ * event that was counted before. */
+void st_refusal_line(st_refusal_tally *t, st_refusal_seen *seen, const st_refusal_filter *f,
+                     const char *line, size_t n);
 
 /* Splits a stream into lines. Overlong lines are dropped. */
 typedef struct {
     st_buf line;
+    st_refusal_seen seen;
     bool skipping;
 } st_refusal_reader;
+void st_refusal_reader_free(st_refusal_reader *r);
 void st_refusal_feed(st_refusal_reader *r, st_refusal_tally *t, const st_refusal_filter *f,
                      const char *data, size_t n);
 

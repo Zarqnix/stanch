@@ -69,7 +69,7 @@ jobs:
       - run: make -j3 build/stanch build/mkreceipt
       - run: |
           for _ in 1 2 3 4 5; do
-              build/stanch selfcheck
+              tools/selfcheck-crowd.sh build/stanch
               tests/integration/test_macos.sh
               tests/integration/test_net.sh
               tests/integration/test_mcp.sh
@@ -122,7 +122,7 @@ jobs:
         run: tools/python-env.sh
       - run: make -j3 test
       - if: runner.os == 'macOS'
-        run: build/stanch selfcheck
+        run: tools/selfcheck-crowd.sh build/stanch
       - if: runner.os == 'Linux'
         run: |
           sudo make install

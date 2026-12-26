@@ -11,6 +11,8 @@ The first published pre-release, to try the release process itself. Use it for t
 - Stanch started the first `git` on `PATH`. If a folder that a command could write to came first, such as a virtual environment in the project, the command could leave a `git` there. A later `stanch run`, `mcp`, `verify` or `selfcheck` then ran it outside the sandbox. During a single run, it could make Stanch sign a wrong code fingerprint.
 - An empty part in `LD_LIBRARY_PATH`, or a project folder in it, could make Stanch load a planted library.
 
+A third fault was in macOS receipts. When several Stanch commands ran at the same time, a receipt could claim more refused operations than there were, because the system log returned some of them twice. What was blocked did not change. Each event now counts once.
+
 Stanch now uses only a Git from a system folder, and gives it a `PATH` of system folders only, so that helpers such as `git-lfs` cannot be replaced either. Without such a Git it refuses to run. On Linux it loads the system's own libraries first. On macOS it is signed so that the system ignores `DYLD_*`, but that part is not confirmed yet: it needs System Integrity Protection, which GitHub's test machines have switched off.
 
 - **`stanch run`** confines a command to its workspace and signs a receipt of the run.

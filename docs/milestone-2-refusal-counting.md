@@ -9,6 +9,8 @@
 | Tested on | macOS 27.2.1 (MacBook Air, Apple silicon); macOS 15.8.3 (GitHub, Intel and Apple silicon) |
 | Not tested | macOS 14 and 26: GitHub supplied no machine |
 
+> **Correction, 2026-12-26.** The claim that the number is never above the true one held only for one command at a time. With several at once, macOS returned some events twice and Stanch counted both. Fixed in `0.1.0-rc.2`: see [milestone-5-review.md](milestone-5-review.md), section 6.
+
 **Summary:** the macOS log cannot give a dependable exact count. It drops events in fast bursts, and once it did so without any warning. In the final tests, the number found was never higher than the true number. Stanch can therefore sign an honest **minimum**: "at least N refusals".
 
 This affects counting only. Every attempt the test program expected to be refused was refused.

@@ -23,7 +23,9 @@ static int64_t counted(const char *process, const char *sender, int when, const 
     const st_refusal_filter f = {.tag = "stanch-ab", .token = "canary-cd", .since = 100};
     st_refusal_tally t = {0};
     char *line = event(process, sender, when, msg);
-    st_refusal_line(&t, &f, line, strlen(line));
+    st_refusal_seen seen = {0};
+    st_refusal_line(&t, &seen, &f, line, strlen(line));
+    free(seen.slot);
     free(line);
     return t.count;
 }
@@ -42,6 +44,28 @@ static void test_lines(void) {
     CHECK(counted("\\/kernel", KEXT, 100, "9 lies about " ONE) == 0);
     CHECK(counted("\\/kernel", KEXT, 100, "99999999999999999999 duplicate reports for " ONE) == 0);
     CHECK(counted("\\/kernel", KEXT, 100, "note: " ONE) == 0);
+}
+
+/* `log show` on a busy Mac returns some events twice, next to each other or not. */
+static void test_repeats(void) {
+    const st_refusal_filter f = {.tag = "stanch-ab", .token = "canary-cd"};
+    st_refusal_reader r = {0};
+    st_refusal_tally t = {0};
+    enum { events = 3000 };
+    for (int round = 0; round < 3; round++)
+        for (int i = 0; i < events; i++) {
+            /* Two threads report at the same time, and every tenth line stands for four. */
+            char *line = st_asprintf(
+                "{\"machTimestamp\":%d,\"threadID\":%d,\"processImagePath\":"
+                "\"/kernel\",\"senderImagePath\":\"%s\",\"eventMessage\":\"%s%s\"}\n",
+                1000 + i / 2, 7 + i % 2, KEXT, i % 10 ? "" : "4 duplicate reports for ", ONE);
+            st_refusal_feed(&r, &t, &f, line, strlen(line));
+            if (i % 3 == 0)
+                st_refusal_feed(&r, &t, &f, line, strlen(line));
+            free(line);
+        }
+    CHECK(t.count == events + 3 * events / 10);
+    st_refusal_reader_free(&r);
 }
 
 static void test_stream(void) {
@@ -65,7 +89,7 @@ static void test_stream(void) {
         for (size_t at = 0; at < all.len; at += step)
             st_refusal_feed(&r, &t, &f, all.p + at, all.len - at < step ? all.len - at : step);
         CHECK(t.count == 3 && st_refusal_markers(&t) == 1 && t.marker[1]);
-        st_buf_free(&r.line);
+        st_refusal_reader_free(&r);
     }
     /* A line that is too long is dropped, and the next one is read normally. */
     st_refusal_reader r = {0};
@@ -77,7 +101,7 @@ static void test_stream(void) {
     st_refusal_feed(&r, &t, &f, all.p, all.len);
     CHECK(t.count == 3);
     free(junk);
-    st_buf_free(&r.line);
+    st_refusal_reader_free(&r);
     st_buf_free(&all);
 }
 
@@ -279,6 +303,7 @@ static void test_supervise(void) {
 void test_sandbox(void) {
     test_lines();
     test_stream();
+    test_repeats();
     test_minimum();
     test_profile();
     test_supervise();

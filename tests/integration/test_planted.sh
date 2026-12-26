@@ -9,6 +9,7 @@
 FAILED=0
 die() {
     echo "FAIL [test_planted:${BASH_LINENO[*]: -2:1}] $*" >&2
+    [ ! -s "$T/out" ] || tail -n 25 "$T/out" | sed 's/^/    /' >&2
     FAILED=$((FAILED + 1))
 }
 finish() { # finish [note]
