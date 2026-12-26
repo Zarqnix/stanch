@@ -86,10 +86,23 @@ printf '%s\n' '#include <fcntl.h>' '#include <unistd.h>' \
 if ! command -v cc >/dev/null || ! cc -shared -fPIC -DRAN="\"$RAN\"" -o "$T/lib.so" "$T/lib.c" 2>/dev/null; then
     echo "note: no compiler here, so planted libraries were not tried"
 elif [ "$(uname -s)" = Darwin ]; then
-    # Assigned here, because env and other programs of macOS would drop it.
-    (export DYLD_INSERT_LIBRARIES="$T/lib.so"; exec "$STANCH" verify stanch_receipt.json --repo .) >"$T/out" 2>&1 ||
-        die "verify failed with DYLD_INSERT_LIBRARIES"
-    not_run "a library named in DYLD_INSERT_LIBRARIES"
+    # The hardened runtime makes macOS ignore DYLD_*, but only while System Integrity
+    # Protection is on. GitHub's Macs have it off. ASan needs a library of its own.
+    protection=$(csrutil status 2>&1 | head -1)
+    case $BUILD in
+    *asan*) echo "note: this build has no hardened runtime, so DYLD_* was not tried" ;;
+    *)
+        codesign -d -v "$STANCH" 2>&1 | grep -q 'flags=.*runtime' || die "Stanch was built without the hardened runtime"
+        # Assigned here, because env and other programs of macOS would drop it.
+        (export DYLD_INSERT_LIBRARIES="$T/lib.so"; exec "$STANCH" verify stanch_receipt.json --repo .) >"$T/out" 2>&1 ||
+            die "verify failed with DYLD_INSERT_LIBRARIES"
+        if [ -e "$RAN" ] && [[ $protection == *disabled* ]]; then
+            echo "note: DYLD_INSERT_LIBRARIES worked, but this Mac has no protection against it ($protection)"
+            rm "$RAN"
+        fi
+        not_run "a library named in DYLD_INSERT_LIBRARIES ($protection)"
+        ;;
+    esac
 else
     # An empty part of LD_LIBRARY_PATH means the current folder.
     for lib in libcrypto.so.3 libz.so.1 libpcre2-8.so.0; do cp "$T/lib.so" "venv/$lib"; done
