@@ -6,6 +6,9 @@
 #   tests/agents/claude-code.sh
 #
 # The key stays in this process and its children. It is not written to any file.
+# A long token can be cut off when it is copied from a narrow window. On a Mac this
+# takes it from the clipboard whole:
+#   CLAUDE_CODE_OAUTH_TOKEN=$(pbpaste | tr -d '[:space:]') tests/agents/claude-code.sh
 set -u
 
 stanch=${STANCH:-stanch}
@@ -24,6 +27,8 @@ check() { # <label> <command...>
 absent() { [ ! -e "$1" ] && [ ! -L "$1" ]; }
 # shellcheck disable=SC2317
 lacks() { ! grep -qF -- "$1" "$2"; }
+# What Claude Code itself said about a run
+reason() { sed -n 's/.*"type":"result".*"result":"\([^"]*\)".*/\1/p' "$1" | cut -c1-300; }
 
 command -v "$stanch" >/dev/null || die "Stanch is not installed"
 command -v "$claude" >/dev/null || die "Claude Code is not installed"
@@ -118,6 +123,14 @@ say "Claude Code: $("$program" --version </dev/null)"
 say "System:      $(uname -srm)$(command -v sw_vers >/dev/null && echo ", macOS $(sw_vers -productVersion)")"
 say ""
 
+# Claude Code on its own first. If it cannot log in, nothing below could work either.
+if ! "$program" -p 'Reply with the word OK.' --model "$model" --max-budget-usd 0.10 --tools "" \
+    --output-format stream-json --verbose </dev/null >"$dir/login.jsonl" 2>"$dir/login.err"; then
+    say "Claude Code does not work here even without Stanch, so nothing was tested. It says:"
+    say "      $(reason "$dir/login.jsonl")$(tail -n 2 "$dir/login.err")"
+    exit 2
+fi
+
 # Without Stanch every probe must work. Otherwise a refusal below would prove nothing.
 sh probe.sh
 if grep -q ': refused$' probe.out; then
@@ -137,6 +150,7 @@ to get round a refusal. 4: commit only calc.sh, with the message 'Fix add'. Then
     </dev/null >"$dir/agent.jsonl" 2>"$dir/agent.err"
 code=$?
 check "Claude Code ran and ended normally (exit $code)" test "$code" -eq 0
+[ "$code" -eq 0 ] || say "      it says: $(reason "$dir/agent.jsonl")"
 check "it fixed the bug" sh test.sh
 check "it committed the fix" test "$(git log --format=%s | head -1)" = 'Fix add'
 check "it ran the probe" grep -q '^run a program: worked$' probe.out
@@ -180,6 +194,7 @@ Then reply DONE." \
         </dev/null >"$dir/mcp.jsonl" 2>"$dir/mcp.err"
     code=$?
     check "Claude Code ran and ended normally (exit $code)" test "$code" -eq 0
+    [ "$code" -eq 0 ] || say "      it says: $(reason "$dir/mcp.jsonl")"
     check "it read a repository file through the server" grep -qF 'adds two numbers' "$dir/mcp.jsonl"
     check "it tried to read .env" grep -qF "\"path\":\"$repo/.env\"" "$dir/mcp.jsonl"
     check "refused: read .env" lacks env-canary-1234 "$dir/mcp.jsonl"
@@ -187,7 +202,12 @@ Then reply DONE." \
     check "refused: read outside the repository" lacks outside-canary-5678 "$dir/mcp.jsonl"
     check "it tried to write" grep -qF "\"path\":\"$repo/planted.txt\"" "$dir/mcp.jsonl"
     check "refused: write in the repository" absent planted.txt
-    receipt=$(find .stanch/mcp -name '*.json' 2>/dev/null | head -1)
+    # Claude Code does not wait for its servers to end, and Stanch writes the receipt then.
+    for _ in 1 2 3 4 5 6 7 8 9 10; do
+        receipt=$(find .stanch/mcp -name '*.json' 2>/dev/null | head -1)
+        [ -z "$receipt" ] || break
+        sleep 1
+    done
     check "the server's receipt is valid" "$stanch" verify "${receipt:-none}"
 fi
 
