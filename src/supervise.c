@@ -1,5 +1,6 @@
 /* SPDX-License-Identifier: Apache-2.0 */
 #include "supervise.h"
+#include "leash.h"
 
 #include <errno.h>
 #include <fcntl.h>
@@ -96,6 +97,7 @@ void st_supervise_child(void) {
 
 void st_supervise_adopt(st_supervisor *s, pid_t child) {
     s->child = child;
+    st_leash_track(child, true);
     /* The child does the same. Whichever runs first wins, and both agree. */
     setpgid(child, child);
     if (s->tty >= 0)
@@ -138,6 +140,7 @@ static void release_terminal(st_supervisor *s) {
 static void finish(st_supervisor *s, int status) {
     s->status = status;
     s->ended = true;
+    st_leash_untrack(s->child);
     release_terminal(s);
 }
 
@@ -183,11 +186,12 @@ static void handle(st_supervisor *s, int sig) {
 
 bool st_supervise_step(st_supervisor *s, const int *fds, int n_fds, st_readable cb, void *ctx,
                        int timeout_ms) {
-    struct pollfd p[MAX_FDS + 1] = {{.fd = wake[0], .events = POLLIN}};
+    struct pollfd p[MAX_FDS + 2] = {{.fd = wake[0], .events = POLLIN}};
     if (n_fds > MAX_FDS)
         n_fds = MAX_FDS;
     for (int i = 0; i < n_fds; i++)
         p[i + 1] = (struct pollfd){.fd = fds[i], .events = POLLIN};
+    p[n_fds + 1] = (struct pollfd){.fd = st_leash_fd(), .events = POLLIN};
     if (s->kill_at && !s->ended) {
         int64_t left = s->kill_at - st_now_ms();
         if (left <= 0) {
@@ -197,7 +201,9 @@ bool st_supervise_step(st_supervisor *s, const int *fds, int n_fds, st_readable 
         if (timeout_ms < 0 || left < timeout_ms)
             timeout_ms = (int)left;
     }
-    if (poll(p, (nfds_t)n_fds + 1, timeout_ms) > 0) {
+    if (poll(p, (nfds_t)n_fds + 2, timeout_ms) > 0) {
+        if (p[n_fds + 1].revents)
+            st_leash_check();
         unsigned char sigs[64];
         ssize_t r;
         while (p[0].revents && (r = read(wake[0], sigs, sizeof sigs)) > 0)
@@ -221,7 +227,7 @@ bool st_supervise_has_terminal(const st_supervisor *s) {
 }
 
 bool st_supervise_stopping(const st_supervisor *s) {
-    return s->stopping;
+    return s->stopping || st_leash_broken();
 }
 
 void st_supervise_end(st_supervisor *s) {

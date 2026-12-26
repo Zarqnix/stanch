@@ -2,20 +2,20 @@
 
 Stanch runs AI coding agents inside an operating-system sandbox, and signs a receipt of each run that CI can check offline.
 
-> **Early development. There is no stable release yet, only pre-releases for testing.** `stanch run` and `stanch mcp` work on macOS and Linux. No AI agent has been tested inside yet.
+> **Early development. There is no stable release yet, only pre-releases for testing.** `stanch run` and `stanch mcp` work on macOS and Linux. One AI agent has been tested inside: Claude Code, on one Mac.
 
 ## Status
 
 | Part | Status |
 |---|---|
 | Receipt signing, verification, chaining and Git binding | Passes its tests on Ubuntu 22.04 and 24.04 (x86_64, arm64) and macOS 15 (Apple silicon, Intel) |
-| Sandbox: macOS Seatbelt | Passes its tests on macOS 15 (Intel, Apple silicon) and macOS 27 (Apple silicon) |
+| Sandbox: macOS Seatbelt | Passes its tests on macOS 15 (Intel, Apple silicon), macOS 26 and macOS 27 (Apple silicon) |
 | Sandbox: Linux namespaces, Landlock and seccomp | Passes its tests on GitHub's Ubuntu 22.04 and 24.04 machines (x86_64, arm64) and 26.04 (x86_64), and on one Ubuntu 24.04 server (x86_64) |
 | Host allowlist (`--net-allow`) and `stanch mcp` | Pass their tests on the same systems as the sandboxes |
 | Releases and Homebrew | Pre-releases only. The Homebrew formula follows with 0.1.0 |
 | [Merge-gate action](https://github.com/Zarqnix/stanch-action) | Published, but refuses to run until it pins a stable release |
 
-**No AI agent has been tested yet**, including Claude Code, Codex, OpenCode and Gemini CLI. The Linux sandbox has been tested on one Ubuntu 24.04 server besides GitHub's machines, and on no desktop installation. Other macOS versions, other Linux distributions and WSL2 are untested too.
+**Claude Code 2.1.191 passed its test inside `stanch run`** on macOS 27 with a real model: see `tests/agents/claude-code.sh`. With a server behind `stanch mcp` it has not been tested with a real model yet. Claude Code on Linux, Codex, OpenCode and Gemini CLI are untested. The Linux sandbox has been tested on one Ubuntu 24.04 server besides GitHub's machines, and on no desktop installation. Other macOS versions, other Linux distributions and WSL2 are untested too.
 
 ## Build
 
@@ -48,7 +48,7 @@ stanch mcp -- my-mcp-server     # a server on standard input and output, read-on
 **`--net-allow`** lets the command reach only the named hosts, over HTTPS, through a proxy that Stanch runs for the length of the command. A name without a port means port 443. Programs that ignore the usual proxy settings cannot connect at all, and plain `http://` is refused. An allowed host can still carry data out: the list narrows what a command can reach, and only `--net=none` closes it. 
 **macOS: Apple's `curl` and Git under `--net-allow`.** A confined program cannot use the system's certificate service, and no option opens it, because that service would be a way round the list. Apple's `curl`, and Git through it, need the service for sites whose certificate authority is missing from the list that ships with macOS. For those sites they report a certificate error, although the connection itself is allowed. Programs with their own list, such as Node.js and Python, are not affected. `--net=allow` has no such limit.
 
-**`stanch mcp`** gives a server a read-only workspace and a private temporary folder. Each run writes its receipt to `.stanch/mcp/`. With `--policy`, a server can be given named environment variables, such as an API token, and more paths to read. It cannot be given anything to write.
+**`stanch mcp`** gives a server a read-only workspace and a private temporary folder. Each run writes its receipt to `.stanch/mcp/`, even if the client kills the server without waiting, as Claude Code does. With `--policy`, a server can be given named environment variables, such as an API token, and more paths to read. It cannot be given anything to write.
 
 The command can read and write the repository, except `.env` files and files that make other tools run programs, such as `.git/config`, `.git/hooks` and `.vscode/`. It cannot read the rest of your home directory. A policy file (`--policy`) can add paths and environment variables: see [DESIGN.md](DESIGN.md), section 4.3.
 

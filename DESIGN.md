@@ -203,7 +203,8 @@ A child can itself exit with 64, 70 or 71. A receipt recording `exit_code: 71` m
 - The workspace is **read-only**, with a private temporary directory for scratch files. **[D8]**
 - Receipts go to `.stanch/mcp/<utc-time>-<random>.json`, so several servers cannot overwrite each other or the agent's receipt.
 - An MCP receipt names the commit but has no `git_diff_sha256`. A server cannot change the read-only workspace, and an agent may be changing it while the server ends, so the receipt makes no claim about the code. The agent's own receipt covers that.
-- If the client kills Stanch with `SIGKILL`, no receipt can be written. The child is still terminated on Linux.
+- **It is two processes [R41].** Claude Code kills its MCP servers about half a second after it finishes, and nothing can act on `SIGKILL`. The process that the client starts therefore only passes signals on. A second one, in a session of its own, does the work. When the first is gone, the second kills the server at once and writes the receipt. The system log may take about 3 seconds of that; if it is not done by then, the refusal count is null. **After 5 seconds a timer ends the second process and everything it started,** whatever it is waiting for, so nothing can stay behind. If the second process cannot be started, nothing runs.
+- There is still no receipt if both processes are killed, if the time runs out, or if the computer shuts down.
 - Servers started through `npx` or `uvx` normally download code, so they fail under `--net=none`. Install them first.
 - Starting `stanch mcp` inside `stanch run` is unsupported. The inner server already inherits the outer sandbox.
 - `stanch mcp` takes `--net`, `--net-allow`, `--count-refusals` and `--policy`, but not `--chain`. A policy can pass named environment variables, such as an API token, and add paths to read. It cannot make anything writable: a policy with `filesystem.write` is refused. The workspace stays read-only and the built-in sensitive paths stay locked. **[R17]**
@@ -332,7 +333,7 @@ A prototype covered a modified file, a deletion, an untracked file with a space 
 - **Git is itself an escape route.** Repository settings can make Git run programs. Stanch therefore runs its own post-run Git commands inside a sandbox with no network, with hooks and `fsmonitor` disabled. If `.git` or its protected files changed during the run, it does not run Git, and records `git_diff_sha256` as null.
 
 - **Which Git runs [R34].** A folder that a command can write to is often on `PATH`: a virtual environment in the project, or `node_modules/.bin` under `npm run`. Stanch therefore ignores every folder on `PATH` that is not in `/usr`, `/bin`, `/sbin` or `/opt`, that others than root can change (Homebrew's own `bin` folders are the exception), that is part of any repository, or that is inside the workspace or a path the policy makes writable. It starts Git by its full path, before the command runs, and passes only the remaining folders to it, so that a helper such as `git-lfs` comes from them too. With no such Git, Stanch refuses with exit 71. People who keep Git or `git-lfs` only in their home directory must install it in a system folder.
-- **Libraries.** `LD_LIBRARY_PATH` can name a project folder, and an empty part of it means the current one. The Linux build looks in the system's library folders first, and Git gets neither `LD_*` nor `DYLD_*`. The macOS build uses the hardened runtime, which makes the system ignore `DYLD_*` while System Integrity Protection is on. GitHub's Macs have that protection off, so **this part is untested** until `tests/integration/test_planted.sh` passes on an ordinary Mac.
+- **Libraries.** `LD_LIBRARY_PATH` can name a project folder, and an empty part of it means the current one. The Linux build looks in the system's library folders first, and Git gets neither `LD_*` nor `DYLD_*`. The macOS build uses the hardened runtime, which makes the system ignore `DYLD_*` while System Integrity Protection is on. GitHub's Macs have that protection off, so the test was run by hand on a Mac with the protection on (macOS 27.2.1), and passed.
 
 **Checking it in CI [D2].** The brief's `verify` command checks only the receipt. On its own, an attacker could attach any valid receipt to any code (T11). This option closes the gap:
 
@@ -583,6 +584,7 @@ An allowed host can still carry data out. Allowing `github.com` lets an agent pu
 | Planted programs | A `git`, a Git helper and libraries left in project folders on `PATH` and `LD_LIBRARY_PATH`; none may run outside the sandbox or change a receipt |
 | Fail-closed | Each setup step forced to fail; the command must never start |
 | Refusals | 0, 1, 1,500 and 5,000. Linux: exact with `--count-refusals`, and null without. macOS: the minimum is never above the true number, and an unreadable log gives null |
+| Impatient clients | `stanch mcp` ended as Claude Code does it, killed outright, killed with its whole group, and left alone by a client that disappears. Each time: a valid receipt, and no process left |
 | Signals | `Ctrl-C` with children, grandchildren and detached processes |
 | Cross-platform | Linux receipt verified on macOS, and the reverse |
 
@@ -735,12 +737,14 @@ A row changes only when a recorded test passes. Receipt handling is tested on ma
 | Ubuntu 24.04 on GitHub's machines (x86_64, arm64; kernel 7.0) | Sandbox passes `selfcheck` and the escape suite |
 | Ubuntu 22.04 on GitHub's machines (x86_64, arm64; kernel 6.8) | Sandbox passes `selfcheck` and the escape suite |
 | Ubuntu 26.04 on GitHub's machines (x86_64) | Sandbox passes `selfcheck` and the escape suite |
-| Ubuntu 24.04 on a server (x86_64; Ubuntu's own kernel 6.8) | Sandbox passes `selfcheck` and the escape suite, with the code before R34 |
+| Ubuntu 24.04 on a server (x86_64; Ubuntu's own kernel 6.8) | Sandbox passes `selfcheck` and the escape suite |
 | Ubuntu on a desktop, and Ubuntu 22.04 on a server | Untested |
 | Ubuntu 22.04 with 5.15 kernel | Refuses with exit 71, on the real kernel in a virtual machine |
 | Other Linux distributions | Untested |
 | WSL2 | Untested |
-| Claude Code, Codex, OpenCode, Gemini CLI | Untested |
+| Claude Code 2.1.191 inside `stanch run`, on macOS 27.2.1 (arm64) | Passes `tests/agents/claude-code.sh` with a real model |
+| Claude Code using a server behind `stanch mcp` | Untested with a real model |
+| Claude Code on Linux; Codex, OpenCode, Gemini CLI | Untested |
 
 ---
 
@@ -768,6 +772,7 @@ All recommendations were approved on 2026-12-24, with one condition on D9.
 | **R20** | On macOS under `--net-allow`, may confined programs use the system's certificate service? | **No,** and no option opens it in v1. Apple's `curl` and Git can therefore fail to verify some sites |
 | **R34** | Which Git may Stanch run? | **Approved:** only one from a system folder, with a `PATH` of system folders only for its helpers. Otherwise refuse |
 | **R35** | Release while the code scanner has an open alert? | **No.** Fix it, or dismiss it with a written reason |
+| **R41** | Clients kill `stanch mcp` before it can write its receipt. What should happen? | **Approved:** a second process survives, stops the server and writes the receipt, with a hard limit of 5 seconds. `stanch run` is unchanged |
 | **D12** | Require independent code review before merging? | Yes, once there is a second maintainer. Until then, require all automated checks |
 
 The licence is **Apache-2.0**, chosen for its explicit patent grant.

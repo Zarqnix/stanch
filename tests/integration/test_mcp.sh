@@ -73,6 +73,19 @@ wait
 [ "$(find .stanch/mcp -name '*.json' | wc -l | tr -d ' ')" = 4 ] || die "expected four receipts: $(ls .stanch/mcp; cat "$T"/err[123])"
 for f in .stanch/mcp/*.json; do "$STANCH" verify "$f" >/dev/null || die "invalid receipt $f"; done
 ok
+
+# --- Clients that do not wait [R41] ---
+# Claude Code kills its servers about half a second after it has finished.
+for way in claude kill group gone claude kill; do
+    marker=impatient-$way-$RANDOM$RANDOM
+    if name=$(python3 "$ROOT/tests/integration/impatient.py" "$way" "$STANCH" --count-refusals -- python3 server.py "$marker" 2>"$T/err"); then
+        "$STANCH" verify "$name" >/dev/null || die "invalid receipt after \"$way\""
+        grep -q "$marker" "$name" || die "the receipt after \"$way\" is for another command"
+        ok
+    else
+        die "ending the client with \"$way\""
+    fi
+done
 # The receipts are files that a merge gate accepts in the repository.
 base=$(git rev-parse HEAD)
 "$STANCH" run -- /bin/sh -c 'echo agent >>b.txt' >"$T/err" 2>&1 || die "run failed beside MCP receipts"

@@ -16,6 +16,7 @@ int main(void) {
     test_linux();
     test_proxy();
     test_tools();
+    test_leash();
     printf("unit tests: %d checks, %d failed\n", checks_run, checks_failed);
     return checks_failed ? 1 : 0;
 }

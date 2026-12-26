@@ -1,5 +1,6 @@
 /* SPDX-License-Identifier: Apache-2.0 */
 #include "macos_log.h"
+#include "src/leash.h"
 #include "src/supervise.h"
 
 #include <errno.h>
@@ -45,6 +46,7 @@ static pid_t spawn_log(const char *const *args, int *fd) {
         close(p[0]);
         return -1;
     }
+    st_leash_track(pid, false);
     fcntl(p[0], F_SETFD, FD_CLOEXEC);
     *fd = p[0];
     return pid;
@@ -58,6 +60,7 @@ static void end_log(pid_t pid, int fd) {
     kill(pid, SIGKILL);
     while (waitpid(pid, NULL, 0) < 0 && errno == EINTR)
         ;
+    st_leash_untrack(pid);
 }
 
 static char *predicate(const char *tag) {
@@ -89,7 +92,7 @@ st_live_log *st_live_log_start(const st_refusal_filter *f) {
     l->pid = spawn_log(args, &l->fd);
     free(pred);
     int64_t deadline = st_now_ms() + READY_MS;
-    while (l->fd >= 0 && !l->ready && st_now_ms() < deadline) {
+    while (l->fd >= 0 && !l->ready && st_now_ms() < st_leash_deadline(deadline)) {
         struct pollfd p = {.fd = l->fd, .events = POLLIN};
         if (poll(&p, 1, 100) > 0)
             st_live_log_read(l);
@@ -134,7 +137,7 @@ void st_saved_log_read(const st_refusal_filter *f, time_t began, st_refusal_tall
         pid_t pid = spawn_log(args, &fd);
         int64_t deadline = st_now_ms() + QUERY_MS, left;
         size_t total = 0;
-        while (fd >= 0 && (left = deadline - st_now_ms()) > 0) {
+        while (fd >= 0 && (left = st_leash_deadline(deadline) - st_now_ms()) > 0) {
             struct pollfd p = {.fd = fd, .events = POLLIN};
             char b[65536];
             if (poll(&p, 1, (int)left) <= 0)
@@ -153,7 +156,8 @@ void st_saved_log_read(const st_refusal_filter *f, time_t began, st_refusal_tall
         if (st_refusal_markers(&t) >= st_refusal_markers(out) && t.count >= out->count)
             *out = t;
         /* No output at all means that this account may not read the log. */
-        if (total == 0 || st_refusal_markers(&t) == ST_MARKERS || st_now_ms() > give_up)
+        if (total == 0 || st_refusal_markers(&t) == ST_MARKERS ||
+            st_now_ms() > st_leash_deadline(give_up))
             break;
         usleep(500000);
     }

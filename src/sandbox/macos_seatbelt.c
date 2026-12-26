@@ -3,6 +3,7 @@
 #include "macos_log.h"
 #include "sandbox.h"
 #include "seatbelt_profile.h"
+#include "src/leash.h"
 #include "src/net/proxy.h"
 #include "src/supervise.h"
 #include "stanch/tools.h"
@@ -292,8 +293,10 @@ static void trigger_markers(const private_dirs *d, const char *self) {
         execv(SANDBOX_EXEC, argv.v);
         _exit(127);
     }
+    st_leash_track(pid, false);
     while (pid > 0 && waitpid(pid, NULL, 0) < 0 && errno == EINTR)
         ;
+    st_leash_untrack(pid);
     st_strv_free(&argv);
     st_strv_free(&params);
     st_buf_free(&rules);
@@ -338,13 +341,14 @@ static int find_confined(const private_dirs *d, int sig) {
 static void stop_leftovers(const private_dirs *d, pid_t group) {
     kill(-group, SIGTERM);
     int left = find_confined(d, SIGTERM);
-    for (int i = 0; i < 20 && left > 0; i++) {
+    for (int i = 0; i < 20 && left > 0 && !st_leash_broken(); i++) {
         usleep(50000);
         left = find_confined(d, 0);
     }
     kill(-group, SIGKILL);
     /* New processes can appear while old ones are being stopped. */
-    for (int i = 0; i < 200 && left > 0; i++) {
+    const int64_t deadline = st_now_ms() + 4000;
+    while (left > 0 && st_now_ms() < st_leash_deadline(deadline)) {
         left = find_confined(d, SIGKILL);
         usleep(20000);
     }
@@ -525,7 +529,7 @@ bool st_sandbox_run(const st_sandbox_spec *spec, st_sandbox_result *out, st_err 
 
     trigger_markers(&d, self);
     deadline = st_now_ms() + 3000;
-    while (!st_live_log_complete(w.live) && st_now_ms() < deadline)
+    while (!st_live_log_complete(w.live) && st_now_ms() < st_leash_deadline(deadline))
         step(sup, &w, 100);
     st_refusal_tally live = st_live_log_stop(w.live), saved = {0};
     w.live = NULL;

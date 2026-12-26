@@ -88,6 +88,16 @@ The nightly workflow also tries the newest systems. This was its first run.
 | **R36** | Turn on secret scanning, push blocking and Dependabot alerts? | Yes. Done |
 | **R37** | Release `v0.1.0-rc.2` in the same way? | Approved, once `ci-ok` is green |
 
+**After `v0.1.0-rc.2`**
+
+| ID | Decision | Result |
+|---|---|---|
+| **R38** | Publish `v0.1.0-rc.2`? | Approved and published on 2026-12-26 |
+| **R39** | Three Dependabot alerts in a package that only the tests use | Closed as not used |
+| **R40** | Update the Ubuntu 24.04 server and test it again | Done, all suites passed |
+| **R41** | Clients kill `stanch mcp` before it can write its receipt | A second process writes it, for at most 5 seconds. Found with Claude Code: 0 of 15 receipts on macOS before |
+| **R42** | Release that as `v0.1.0-rc.3` first? | Approved, once `ci-ok` is green |
+
 **Found while preparing `v0.1.0-rc.2`:** macOS receipts broke the R7 rule that the minimum is never above the true number. On busy Macs, 18 of 61 self-checks of the normal build failed, with counts up to twice the truth. The Milestone 2 tests had only ever run one command at a time. The cause was the saved log, which returned some events twice.
 
 **A note on R23.** I had recommended an approver whose account I cannot use. The reviewer is the account that I also work through, so the approval is a deliberate pause. It relies on me leaving that step to you.

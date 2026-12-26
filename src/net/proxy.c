@@ -1,5 +1,6 @@
 /* SPDX-License-Identifier: Apache-2.0 */
 #include "proxy.h"
+#include "src/leash.h"
 #include "src/sandbox/sandbox.h"
 #include "src/supervise.h"
 
@@ -480,6 +481,7 @@ bool st_proxy_start(st_proxy *p, const char *self, const st_strv *prefix, int li
         close(report[0]);
         return false;
     }
+    st_leash_track(p->pid, false);
     p->report = report[0];
     return true;
 }
@@ -500,6 +502,7 @@ int64_t st_proxy_stop(st_proxy *p) {
     int ws;
     while (waitpid(p->pid, &ws, 0) < 0 && errno == EINTR)
         ;
+    st_leash_untrack(p->pid);
     *p = (st_proxy){.pid = -1, .report = -1};
     char *end;
     long long n = strtoll(text, &end, 10);

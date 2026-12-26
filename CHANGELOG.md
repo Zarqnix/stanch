@@ -2,6 +2,19 @@
 
 Stanch uses [semantic versioning](https://semver.org). Before 1.0, any release can change behaviour.
 
+## 0.1.0-rc.3 (2026-12-26)
+
+A pre-release. Use it for testing only.
+
+- **`stanch mcp` leaves a receipt even if its client kills it.** Claude Code gives its MCP servers about half a second to end. On macOS, Stanch needs longer, so none of these runs had a receipt. A second process now stops the server and writes it. That process never lives longer than 5 seconds after the client has gone.
+- **First test with a real AI agent:** Claude Code 2.1.191, with a real model, passes all checks inside `stanch run` on macOS 27.2.1 (Apple silicon). It fixed a bug and committed the fix, and everything outside its limits was refused.
+- **Confirmed:** the protection against planted libraries on macOS works on a Mac with System Integrity Protection on.
+- **Tested on** more systems since the security fix in 0.1.0-rc.2: GitHub's macOS 26 (Apple silicon) and Ubuntu 26.04 machines and an Ubuntu 24.04 server (both x86_64). On macOS 27, `selfcheck` and the planted-program tests passed.
+
+**Not tested:** Claude Code with a server behind `stanch mcp` and a real model, Claude Code on Linux, any other AI agent, Linux desktop installations, other Linux distributions, and WSL2. Nobody independent has reviewed the code.
+
+Everything else is as described for 0.1.0-rc.2 below, with the same known limits.
+
 ## 0.1.0-rc.2 (2026-12-26)
 
 The first published pre-release, to try the release process itself. Use it for testing only.

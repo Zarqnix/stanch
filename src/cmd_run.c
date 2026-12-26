@@ -1,4 +1,5 @@
 /* SPDX-License-Identifier: Apache-2.0 */
+#include "leash.h"
 #include "sandbox/sandbox.h"
 #include "stanch/cli.h"
 #include "stanch/gitstate.h"
@@ -231,9 +232,16 @@ out:
     return code;
 }
 
+/* After a client has killed `stanch mcp`, this long at most for the receipt [R41]. */
+#define AFTERLIFE_S 5
+
 int st_cmd_run(const st_cli *c) {
     st_err err = {{0}};
     int code = ST_EXIT_USAGE;
+    if (c->cmd == ST_CMD_MCP && !st_leash_start(AFTERLIFE_S, &err)) {
+        fprintf(stderr, "stanch: refused: %s\nstanch: the command was not run\n", err.msg);
+        return ST_EXIT_REFUSED;
+    }
     st_policy policy;
     st_policy_init(&policy, c->cmd == ST_CMD_RUN);
     st_git_state git = {0};

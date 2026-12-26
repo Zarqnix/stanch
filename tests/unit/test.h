@@ -39,5 +39,6 @@ void test_protect(void);
 void test_linux(void);
 void test_proxy(void);
 void test_tools(void);
+void test_leash(void);
 
 #endif
