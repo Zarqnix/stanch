@@ -8,7 +8,7 @@ Useful details are the Stanch version, the operating system and kernel version, 
 
 ## Supported versions
 
-There are no releases yet. Until version 1.0, only the latest release will receive fixes.
+Until version 1.0, only the latest release receives fixes.
 
 ## In scope
 

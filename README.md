@@ -15,7 +15,7 @@ Stanch runs AI coding agents inside an operating-system sandbox, and signs a rec
 | Releases and Homebrew | Pre-releases only. The Homebrew formula follows with 0.1.0 |
 | [Merge-gate action](https://github.com/Zarqnix/stanch-action) | Published, but refuses to run until it pins a stable release |
 
-**Claude Code 2.1.191 passed its test inside `stanch run`** on macOS 27 with a real model: see `tests/agents/claude-code.sh`. With a server behind `stanch mcp` it has not been tested with a real model yet. Claude Code on Linux, Codex, OpenCode and Gemini CLI are untested. The Linux sandbox has been tested on one Ubuntu 24.04 server besides GitHub's machines, and on no desktop installation. Other macOS versions, other Linux distributions and WSL2 are untested too.
+**Claude Code 2.1.191 passed its test inside `stanch run`** on macOS 27 with a real model: see `tests/agents/claude-code.sh`. It also passed with an MCP server behind `stanch mcp`. Claude Code on Linux, Codex, OpenCode and Gemini CLI are untested. The Linux sandbox has been tested on one Ubuntu 24.04 server besides GitHub's machines, and on no desktop installation. Other macOS versions, other Linux distributions and WSL2 are untested too.
 
 ## Build
 
@@ -66,6 +66,15 @@ Some things do not work inside:
 - **Linux:** not counted unless you add `--count-refusals`, which gives the exact number of refused operations. Merely looking a file up is not one of them, so an attempt that ends there is blocked but not counted. It made commands 11% to 33% slower in tests, and `gdb`, `strace` and AddressSanitizer's leak check do not work while it is on. On macOS the option changes nothing.
 
 **On Linux, some protected names can only be dealt with afterwards.** If a command creates `.vscode`, `.git` or a similar name deep inside the repository, Stanch renames it to `<name>.stanch-blocked` when the run ends, tells you, and writes no receipt for that run (exit code 70).
+
+## Claude Code
+
+```sh
+cd my-repository
+/path/to/stanch/examples/claude-code.sh
+```
+
+It asks for a token from `claude setup-token` or an API key, because your normal login is out of reach inside. Claude Code can then change this repository and reach Anthropic, and nothing else. `git push` does not work inside, so push afterwards. For package downloads, name the host: `ALLOW_HOSTS=registry.npmjs.org examples/claude-code.sh`.
 
 ## Verify a receipt
 

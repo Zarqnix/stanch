@@ -96,7 +96,11 @@ The nightly workflow also tries the newest systems. This was its first run.
 | **R39** | Three Dependabot alerts in a package that only the tests use | Closed as not used |
 | **R40** | Update the Ubuntu 24.04 server and test it again | Done, all suites passed |
 | **R41** | Clients kill `stanch mcp` before it can write its receipt | A second process writes it, for at most 5 seconds. Found with Claude Code: 0 of 15 receipts on macOS before |
-| **R42** | Release that as `v0.1.0-rc.3` first? | Approved, once `ci-ok` is green |
+| **R42** | Release that as `v0.1.0-rc.3` first? | Approved |
+| **R43** | Publish `v0.1.0-rc.3`? | Approved and published on 2026-12-26 |
+| **R44** | Update the Ubuntu 24.04 server and test it again | Done, all suites passed |
+| **R45** | When to release `v0.1.0`? | After about a week of nightly checks and real use of `rc.3`, if nothing serious turns up |
+| **R46** | How does the signed tag reach GitHub? | The founder signs it on their own computer and sends its text. It is checked, then pushed |
 
 **Found while preparing `v0.1.0-rc.2`:** macOS receipts broke the R7 rule that the minimum is never above the true number. On busy Macs, 18 of 61 self-checks of the normal build failed, with counts up to twice the truth. The Milestone 2 tests had only ever run one command at a time. The cause was the saved log, which returned some events twice.
 

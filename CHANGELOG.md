@@ -2,6 +2,30 @@
 
 Stanch uses [semantic versioning](https://semver.org). Before 1.0, any release can change behaviour.
 
+## 0.1.0 (not released)
+
+The first release. Before 1.0, any release can change behaviour. The program is the same as 0.1.0-rc.3.
+
+**Please read this first**
+
+- **Nobody independent has reviewed the code.** Do not make Stanch your only protection.
+- Real use found faults that the tests had missed, up to the last pre-release. More are likely. Please [report them privately](SECURITY.md).
+
+**What it does**
+
+- **`stanch run`** confines a command, such as an AI coding agent, to its repository, and signs a receipt of the run. By default the command has no network.
+- **`stanch mcp`** runs an MCP server with a read-only workspace. It leaves a receipt even if its client kills it.
+- **`--net-allow`** limits a command to named hosts, over HTTPS.
+- **`stanch verify`** checks a receipt offline: its signature, its signer, its chain, and that it matches the code.
+- **`stanch selfcheck`** tests the sandbox on the computer it runs on.
+- **`examples/claude-code.sh`** starts Claude Code inside Stanch.
+
+**Tested on** macOS 15, 26 and 27, Ubuntu 22.04, 24.04 and 26.04, and with Claude Code on macOS. The exact list, with everything that is untested, is in [DESIGN.md](DESIGN.md), section 10.
+
+**Not tested:** Claude Code on Linux with a real model, any other AI agent, Linux desktop installations, other Linux distributions, and WSL2.
+
+**Known limits:** see 0.1.0-rc.2 below, and [DESIGN.md](DESIGN.md).
+
 ## 0.1.0-rc.3 (2026-12-26)
 
 A pre-release. Use it for testing only.

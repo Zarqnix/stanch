@@ -49,7 +49,7 @@ LIB_OBJ := $(LIB_SRC:%.c=$(BUILD)/%.o)
 UNIT_OBJ := $(patsubst %.c,$(BUILD)/%.o,$(wildcard tests/unit/*.c))
 FUZZERS := $(patsubst tests/fuzz/%.c,%,$(wildcard tests/fuzz/fuzz_*.c))
 OWN_C := $(shell find src include tests -name '*.[ch]')
-SCRIPTS := $(shell find tests tools packaging -name '*.sh')
+SCRIPTS := $(shell find tests tools packaging examples -name '*.sh')
 
 .PHONY: all install dist test unit integration asan clang-build fuzz-smoke lint format tidy analyze coverage \
         ci clean install-lint-tools

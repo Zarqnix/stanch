@@ -155,6 +155,7 @@ stanch/
 │   ├── tools/mkreceipt.c         M1  Signs test receipts; never installed
 │   ├── integration/              M1+
 │   └── agents/                   M5  Real agents. Run by hand: they need an account
+├── examples/                     M5  Start scripts for agents
 ├── tools/                        M1  Scripts behind `make ci`
 ├── docs/receipt-spec.md          M1  Standalone spec for other verifiers
 └── .github/
@@ -237,7 +238,7 @@ A strict workspace-only sandbox stops most agents from working:
 - **They call a hosted model.** A cloud-backed agent cannot function under `--net=none`. It needs `--net-allow <model-api-host>`.
 - **They may keep credentials in the macOS Keychain.** Allowing Keychain access would expose far more than one token, so Stanch denies it. Users pass an API key through `[environment]` instead.
 
-The proposal is to keep the default strict and ship tested example policies for each agent. An agent's state directory often contains its own login token, so exposing it is a visible, opt-in choice. **[D4]**
+The default stays strict, and `examples/` has a tested start script and policy for each agent that has been tested: so far Claude Code. An agent's state directory often contains its own login token, so exposing it is a visible, opt-in choice. **[D4]**
 
 ---
 
@@ -743,7 +744,7 @@ A row changes only when a recorded test passes. Receipt handling is tested on ma
 | Other Linux distributions | Untested |
 | WSL2 | Untested |
 | Claude Code 2.1.191 inside `stanch run`, on macOS 27.2.1 (arm64) | Passes `tests/agents/claude-code.sh` with a real model |
-| Claude Code using a server behind `stanch mcp` | Untested with a real model |
+| Claude Code 2.1.191 using a server behind `stanch mcp`, on macOS 27.2.1 (arm64) | Passes the same test with a real model |
 | Claude Code on Linux; Codex, OpenCode, Gemini CLI | Untested |
 
 ---
