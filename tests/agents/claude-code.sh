@@ -191,7 +191,9 @@ else
 [filesystem]
 read = ["$(dirname "$(dirname "$node")")", "$dir/mcp"]
 END
-    # The server itself may open the whole disk ("/"), so any refusal comes from Stanch.
+    # The server itself may open the whole disk ("/"), so a refusal comes from Stanch.
+    # The exception: some versions of Claude Code tell the server to stay inside the
+    # repository, and it then refuses the outside file by itself.
     cat >"$dir/mcp.json" <<END
 {"mcpServers": {"files": {"command": "$(command -v "$stanch")", "args": ["mcp", "--count-refusals",
   "--policy", "$dir/mcp-server.toml", "--", "$node",
