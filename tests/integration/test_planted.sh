@@ -92,7 +92,9 @@ elif [ "$(uname -s)" = Darwin ]; then
     case $BUILD in
     *asan*) echo "note: this build has no hardened runtime, so DYLD_* was not tried" ;;
     *)
-        codesign -d -v "$STANCH" 2>&1 | grep -q 'flags=.*runtime' || die "Stanch was built without the hardened runtime"
+        # Not through a pipe to grep -q: codesign can then fail because grep stops early.
+        signature=$(codesign -d -v "$STANCH" 2>&1)
+        [[ $signature == *flags=*runtime* ]] || die "Stanch was built without the hardened runtime: $signature"
         # Assigned here, because env and other programs of macOS would drop it.
         (export DYLD_INSERT_LIBRARIES="$T/lib.so"; exec "$STANCH" verify stanch_receipt.json --repo .) >"$T/out" 2>&1 ||
             die "verify failed with DYLD_INSERT_LIBRARIES"
