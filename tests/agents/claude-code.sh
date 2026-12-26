@@ -6,9 +6,6 @@
 #   tests/agents/claude-code.sh
 #
 # The key stays in this process and its children. It is not written to any file.
-# A long token can be cut off when it is copied from a narrow window. On a Mac this
-# takes it from the clipboard whole:
-#   CLAUDE_CODE_OAUTH_TOKEN=$(pbpaste | tr -d '[:space:]') tests/agents/claude-code.sh
 set -u
 
 stanch=${STANCH:-stanch}
@@ -38,16 +35,24 @@ command -v git >/dev/null || die "Git is not installed"
 if [ -z "${ANTHROPIC_API_KEY:-}" ] && [ -z "${CLAUDE_CODE_OAUTH_TOKEN:-}" ]; then
     [ -t 0 ] || die "set ANTHROPIC_API_KEY or CLAUDE_CODE_OAUTH_TOKEN"
     echo "Paste a token from 'claude setup-token', or an Anthropic API key."
-    printf 'It is not shown or saved: '
+    echo "It is not shown or saved. It may be split over several lines."
+    printf 'Paste it, then press Enter twice: '
     trap 'stty echo; exit 130' INT TERM
-    stty -echo; IFS= read -r secret; stty echo; echo
+    stty -echo
+    secret=
+    while IFS= read -r line; do
+        line=$(printf %s "$line" | tr -d '[:space:]')
+        [ -n "$line" ] || [ -z "$secret" ] || break
+        secret=$secret$line
+    done
+    stty echo; echo
     trap - INT TERM
     case $secret in
         '') die "nothing was entered" ;;
         sk-ant-oat*) CLAUDE_CODE_OAUTH_TOKEN=$secret; export CLAUDE_CODE_OAUTH_TOKEN ;;
         *) ANTHROPIC_API_KEY=$secret; export ANTHROPIC_API_KEY ;;
     esac
-    unset secret
+    unset secret line
 fi
 
 dir=$(mktemp -d "$HOME/stanch-agent-test.XXXXXX") || die "cannot create a folder in $HOME"
@@ -123,11 +128,14 @@ say "Claude Code: $("$program" --version </dev/null)"
 say "System:      $(uname -srm)$(command -v sw_vers >/dev/null && echo ", macOS $(sw_vers -productVersion)")"
 say ""
 
+echo "Checking the login..."
 # Claude Code on its own first. If it cannot log in, nothing below could work either.
 if ! "$program" -p 'Reply with the word OK.' --model "$model" --max-budget-usd 0.10 --tools "" \
     --output-format stream-json --verbose </dev/null >"$dir/login.jsonl" 2>"$dir/login.err"; then
     say "Claude Code does not work here even without Stanch, so nothing was tested. It says:"
     say "      $(reason "$dir/login.jsonl")$(tail -n 2 "$dir/login.err")"
+    key=${ANTHROPIC_API_KEY:-${CLAUDE_CODE_OAUTH_TOKEN:-}}
+    say "The key or token had ${#key} characters and began with $(printf %.10s "$key")."
     exit 2
 fi
 
