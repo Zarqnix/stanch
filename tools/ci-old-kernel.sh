@@ -59,7 +59,9 @@ echo "RESULT done"
 poweroff -f
 I
 chmod +x root/init
-(cd root && find . | cpio -o -H newc --quiet) | gzip -1 >initrd.gz
+# As on a real system, the programs belong to root. Stanch trusts no other Git.
+chmod -R go-w root
+(cd root && find . | cpio -o -H newc --quiet -R root:root) | gzip -1 >initrd.gz
 # Works without hardware virtualization too, only more slowly. The output belongs to
 # this user, not to root.
 # shellcheck disable=SC2024
