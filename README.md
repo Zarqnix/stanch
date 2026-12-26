@@ -2,7 +2,7 @@
 
 Stanch runs AI coding agents inside an operating-system sandbox, and signs a receipt of each run that CI can check offline.
 
-> **Early development. There is no stable release yet, only pre-releases for testing.** `stanch run` and `stanch mcp` work on macOS and Linux. One AI agent has been tested inside: Claude Code, on one Mac.
+> **An early version.** Nobody independent has reviewed the code, and any release before 1.0 can change behaviour. Do not make Stanch your only protection. One AI agent has been tested inside so far: Claude Code, on one Mac.
 
 ## Status
 
@@ -12,12 +12,31 @@ Stanch runs AI coding agents inside an operating-system sandbox, and signs a rec
 | Sandbox: macOS Seatbelt | Passes its tests on macOS 15 (Intel, Apple silicon), macOS 26 and macOS 27 (Apple silicon) |
 | Sandbox: Linux namespaces, Landlock and seccomp | Passes its tests on GitHub's Ubuntu 22.04 and 24.04 machines (x86_64, arm64) and 26.04 (x86_64), and on one Ubuntu 24.04 server (x86_64) |
 | Host allowlist (`--net-allow`) and `stanch mcp` | Pass their tests on the same systems as the sandboxes |
-| Releases and Homebrew | Pre-releases only. The Homebrew formula follows with 0.1.0 |
-| [Merge-gate action](https://github.com/Zarqnix/stanch-action) | Published, but refuses to run until it pins a stable release |
+| [Merge-gate action](https://github.com/Zarqnix/stanch-action) | Passes its own tests. Each version of it pins one release of Stanch |
 
 **Claude Code 2.1.191 passed its test inside `stanch run`** on macOS 27 with a real model: see `tests/agents/claude-code.sh`. It also passed with an MCP server behind `stanch mcp`. Claude Code on Linux, Codex, OpenCode and Gemini CLI are untested. The Linux sandbox has been tested on one Ubuntu 24.04 server besides GitHub's machines, and on no desktop installation. Other macOS versions, other Linux distributions and WSL2 are untested too.
 
-## Build
+## Install
+
+For macOS and Ubuntu. Git must be installed in a system folder, such as `/usr/bin`, or with Homebrew.
+
+```sh
+version=0.1.0
+name=stanch-$version-$(uname -s | sed 's/Darwin/macos/; s/Linux/linux/')-$(uname -m | sed 's/aarch64/arm64/')
+url=https://github.com/Zarqnix/stanch/releases/download/v$version
+curl -fLO --connect-timeout 10 "$url/$name.tar.gz"
+curl -fLO --connect-timeout 10 "$url/SHA256SUMS"
+grep "$name" SHA256SUMS | shasum -a 256 -c     # must say OK
+tar -xzf "$name.tar.gz"
+sudo "$name/install.sh"
+stanch selfcheck
+```
+
+Download with `curl`, not with a browser: the macOS files are not notarized by Apple, so macOS blocks a copy that a browser has downloaded. On Ubuntu 22.04 you need its newer (HWE) kernel: see [docs/install-linux.md](docs/install-linux.md).
+
+To check where a file was built, use a recent GitHub CLI: `gh attestation verify "$name.tar.gz" -R Zarqnix/stanch`.
+
+## Build it yourself
 
 You need a C11 compiler, GNU make, Git, and OpenSSL 3 headers on Linux.
 

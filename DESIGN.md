@@ -727,7 +727,7 @@ The action has a repository of its own: [Zarqnix/stanch-action](https://github.c
 
 ## 10. Support matrix
 
-A row changes only when a recorded test passes. Receipt handling is tested on macOS 15 and Ubuntu 22.04 and 24.04, but a platform counts only once its sandbox works. Nothing has been released yet.
+A row changes only when a recorded test passes. Receipt handling is tested on macOS 15 and Ubuntu 22.04 and 24.04, but a platform counts only once its sandbox works.
 
 | Platform or agent | Status |
 |---|---|

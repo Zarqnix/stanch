@@ -101,6 +101,10 @@ The nightly workflow also tries the newest systems. This was its first run.
 | **R44** | Update the Ubuntu 24.04 server and test it again | Done, all suites passed |
 | **R45** | When to release `v0.1.0`? | After about a week of nightly checks and real use of `rc.3`, if nothing serious turns up |
 | **R46** | How does the signed tag reach GitHub? | The founder signs it on their own computer and sends its text. It is checked, then pushed |
+| **R47** | Try the founder's new signing key before the release? | Yes, with a harmless tag that is deleted again |
+| **R48** | What stops `v0.1.0`? | Any way out of the sandbox, false receipt, hang or unexplained nightly failure, or fewer than five nightly runs. After a fix: `rc.4` and at least three more days |
+| **R49** | Announce `v0.1.0`? | Not yet |
+| **R50** | What happens to `rc.2` and `rc.3`? | They stay, marked as replaced |
 
 **Found while preparing `v0.1.0-rc.2`:** macOS receipts broke the R7 rule that the minimum is never above the true number. On busy Macs, 18 of 61 self-checks of the normal build failed, with counts up to twice the truth. The Milestone 2 tests had only ever run one command at a time. The cause was the saved log, which returned some events twice.
 
