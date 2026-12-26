@@ -43,25 +43,8 @@ static void pass_on(int sig) {
     errno = saved;
 }
 
-static const int passed[] = {SIGINT, SIGTERM, SIGHUP, SIGQUIT, SIGCONT, SIGUSR1};
-
-/* A signal that arrived before process 1 knew the command would be lost: the
- * command can be running long before st_init_wait() starts. So the signals wait
- * from before the fork until the command is known. */
-void st_init_hold(bool hold) {
-    sigset_t set;
-    sigemptyset(&set);
-    for (size_t i = 0; i < sizeof passed / sizeof *passed; i++)
-        sigaddset(&set, passed[i]);
-    sigprocmask(hold ? SIG_BLOCK : SIG_UNBLOCK, &set, NULL);
-}
-
-void st_init_adopt(pid_t command) {
-    command_pid = command;
-    st_init_hold(false);
-}
-
 void st_init_begin(void) {
+    static const int passed[] = {SIGINT, SIGTERM, SIGHUP, SIGQUIT, SIGCONT, SIGUSR1};
     struct sigaction sa = {.sa_handler = pass_on, .sa_flags = SA_RESTART};
     sigemptyset(&sa.sa_mask);
     for (size_t i = 0; i < sizeof passed / sizeof *passed; i++)
@@ -162,6 +145,7 @@ int st_init_wait(pid_t command, int listener, bool no_network, int64_t *refused)
     bool answering = counting && pthread_create(&thread, NULL, answer, &c) == 0;
     int code = ST_EXIT_INTERNAL;
     bool running = true;
+    command_pid = command;
     for (;;) {
         int ws;
         pid_t pid = waitpid(-1, &ws, __WALL | WUNTRACED);

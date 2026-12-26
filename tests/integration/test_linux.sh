@@ -362,6 +362,8 @@ PY
 allowed "python3 daemon.py $mark; for i in \$(seq 100); do [ -s p3 ] && exit 0; sleep 0.1; done; exit 1"
 "$STANCH" run --count-refusals -- /bin/sh -c "rm p3; python3 daemon.py $mark; while [ ! -s p3 ]; do sleep 0.1; done" >"$T/out" 2>&1 || die "failed with counting"
 ! pgrep -f "$mark" >/dev/null || die "a process outlived the run: $(pgrep -af "$mark")"
+# The command must not start another program right after it has written p4: dash, the
+# /bin/sh of Ubuntu, can lose a signal at that moment, with or without Stanch.
 start_and_signal() { # start_and_signal <signal> <command...>: sends it once the command runs
     rm -f p4
     python3 -c '
@@ -378,7 +380,7 @@ sys.exit(p.wait(60) % 256)' "$@" >"$T/out" 2>&1
 for opt in "" "--count-refusals"; do
     for sig in INT TERM HUP; do
         # shellcheck disable=SC2086
-        start_and_signal "$sig" "$STANCH" run $opt -- /bin/sh -c "sleep $mark & echo x >p4; sleep $mark" && die "SIG$sig was ignored"
+        start_and_signal "$sig" "$STANCH" run $opt -- /bin/sh -c "sleep $mark & echo x >p4; exec sleep $mark" && die "SIG$sig was ignored"
         grep -q "receipt written" "$T/out" || die "no receipt after SIG$sig"
         ok
     done
@@ -389,7 +391,7 @@ for opt in "" "--count-refusals"; do
     rm -f p5
     # Even SIGKILL leaves nothing running.
     # shellcheck disable=SC2086
-    start_and_signal KILL "$STANCH" run $opt -- /bin/sh -c "echo x >p4; sleep $mark"
+    start_and_signal KILL "$STANCH" run $opt -- /bin/sh -c "echo x >p4; exec sleep $mark"
     sleep 0.5
     ! pgrep -f "$mark" >/dev/null || die "a process outlived SIGKILL: $(pgrep -af "$mark")"
 done

@@ -101,9 +101,6 @@ bool st_seccomp_trace(st_step *step);
 
 /* Passes signals on to the command. Call before starting it. */
 void st_init_begin(void);
-/* Holds the signals back around the fork of the command, then names the command. */
-void st_init_hold(bool hold);
-void st_init_adopt(pid_t command);
 /* Runs as process 1 until the command has ended and nothing else is left. With
  * `listener` (-1: none), traces everything and counts refusals. Returns the
  * command's exit code. */
