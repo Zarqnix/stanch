@@ -236,8 +236,10 @@ static _Noreturn void become_init(const st_plan *p, int go) {
         give_up(&step);
     }
     st_init_begin();
+    st_init_hold(true);
     pid_t pid = fork();
     if (pid == 0) {
+        st_init_hold(false);
         if (p->count)
             close(sock[0]);
         become_command(p, go, sock[1]);
@@ -246,6 +248,7 @@ static _Noreturn void become_init(const st_plan *p, int go) {
         st_failed(&step, "start a process");
         give_up(&step);
     }
+    st_init_adopt(pid);
     close(go);
     /* Memory of this process must stay out of reach, even without Landlock. */
     if (prctl(PR_SET_DUMPABLE, 0) != 0) {
