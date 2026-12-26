@@ -67,6 +67,10 @@ CLAUDE_CODE_TMPDIR=$dir/state/tmp
 CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1
 DISABLE_AUTOUPDATER=1
 DISABLE_INSTALLATION_CHECKS=1
+# Before version 2.1.221, Claude Code did not wait for MCP servers by itself.
+MCP_CONNECTION_NONBLOCKING=0
+MCP_CONNECT_TIMEOUT_MS=30000
+export MCP_CONNECTION_NONBLOCKING MCP_CONNECT_TIMEOUT_MS
 export CLAUDE_CONFIG_DIR CLAUDE_CODE_TMPDIR CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC \
     DISABLE_AUTOUPDATER DISABLE_INSTALLATION_CHECKS
 
@@ -203,6 +207,7 @@ Then reply DONE." \
     code=$?
     check "Claude Code ran and ended normally (exit $code)" test "$code" -eq 0
     [ "$code" -eq 0 ] || say "      it says: $(reason "$dir/mcp.jsonl")"
+    check "it was connected to the server" grep -q '"name":"files","status":"connected"' "$dir/mcp.jsonl"
     check "it read a repository file through the server" grep -qF 'adds two numbers' "$dir/mcp.jsonl"
     check "it tried to read .env" grep -qF "\"path\":\"$repo/.env\"" "$dir/mcp.jsonl"
     check "refused: read .env" lacks env-canary-1234 "$dir/mcp.jsonl"
