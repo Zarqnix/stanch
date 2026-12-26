@@ -76,7 +76,7 @@ ok
 
 # --- Clients that do not wait [R41] ---
 # Claude Code kills its servers about half a second after it has finished.
-for way in claude kill group gone claude kill; do
+for way in claude insist kill group gone claude insist kill claude; do
     marker=impatient-$way-$RANDOM$RANDOM
     if name=$(python3 "$ROOT/tests/integration/impatient.py" "$way" "$STANCH" --count-refusals -- python3 server.py "$marker" 2>"$T/err"); then
         "$STANCH" verify "$name" >/dev/null || die "invalid receipt after \"$way\""

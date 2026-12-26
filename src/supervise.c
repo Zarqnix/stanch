@@ -227,7 +227,7 @@ bool st_supervise_has_terminal(const st_supervisor *s) {
 }
 
 bool st_supervise_stopping(const st_supervisor *s) {
-    return s->stopping || st_leash_broken();
+    return s->stopping || st_leash_stopping();
 }
 
 void st_supervise_end(st_supervisor *s) {

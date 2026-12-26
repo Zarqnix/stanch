@@ -16,7 +16,7 @@
 
 static int leash = -1, null_fd = -1;
 static unsigned limit;
-static volatile sig_atomic_t broken;
+static volatile sig_atomic_t broken, asked;
 static volatile pid_t tracked[MAX_TRACKED], worker;
 static volatile sig_atomic_t is_command[MAX_TRACKED];
 
@@ -56,6 +56,11 @@ static void on_time_up(int sig) {
     _exit(ST_EXIT_INTERNAL);
 }
 
+static void on_request(int sig) {
+    (void)sig;
+    asked = 1;
+}
+
 static void pass_on(int sig) {
     const int saved = errno;
     kill(worker, sig);
@@ -69,11 +74,17 @@ static bool handle(int sig, void (*handler)(int)) {
     return sigaction(sig, &sa, NULL) == 0;
 }
 
+static bool handle_requests(void (*handler)(int)) {
+    static const int requests[] = {SIGINT, SIGTERM, SIGHUP, SIGQUIT};
+    bool ok = true;
+    for (size_t i = 0; i < sizeof requests / sizeof *requests; i++)
+        ok = handle(requests[i], handler) && ok;
+    return ok;
+}
+
 /* The first process: nothing here may take time or fail. */
 static _Noreturn void wait_for_worker(const sigset_t *old) {
-    static const int passed[] = {SIGINT, SIGTERM, SIGHUP, SIGQUIT};
-    for (size_t i = 0; i < sizeof passed / sizeof *passed; i++)
-        handle(passed[i], pass_on);
+    handle_requests(pass_on);
     sigprocmask(SIG_SETMASK, old, NULL);
     int ws = 0;
     pid_t r;
@@ -106,6 +117,9 @@ bool st_leash_start(unsigned limit_s, st_err *err) {
         limit = limit_s;
         /* A session of its own, so that killing the client's group does not reach it. */
         ok = setsid() >= 0 && handle(SIGIO, on_leash) && handle(SIGALRM, on_time_up) &&
+             /* The supervisor takes these over while the command runs, and then gives
+              * them back. Their default would end this process before the receipt. */
+             handle_requests(on_request) &&
              /* The client may close our output before the receipt is written. */
              signal(SIGPIPE, SIG_IGN) != SIG_ERR && fcntl(leash, F_SETFD, FD_CLOEXEC) == 0 &&
              fcntl(leash, F_SETOWN, getpid()) == 0 &&
@@ -120,6 +134,10 @@ bool st_leash_start(unsigned limit_s, st_err *err) {
 
 bool st_leash_broken(void) {
     return broken != 0;
+}
+
+bool st_leash_stopping(void) {
+    return asked || broken;
 }
 
 int64_t st_leash_deadline(int64_t deadline) {

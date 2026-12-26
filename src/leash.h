@@ -16,6 +16,9 @@ bool st_leash_start(unsigned limit_s, st_err *err);
 
 /* True once the first process is gone. Always false without st_leash_start(). */
 bool st_leash_broken(void);
+/* True once the client has asked for the end, or has forced it. Being asked again
+ * does not end the second process, because it may be writing the receipt. */
+bool st_leash_stopping(void);
 /* `deadline`, or an earlier time if the first process is gone. */
 int64_t st_leash_deadline(int64_t deadline);
 /* Becomes readable when the first process is gone. -1 if there is nothing to watch. */

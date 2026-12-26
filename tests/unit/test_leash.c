@@ -66,11 +66,6 @@ static void test_limit(void) {
     close(ready[1]);
 }
 
-static volatile sig_atomic_t got;
-static void note(int sig) {
-    got = sig;
-}
-
 /* While the first process lives, it passes on signals and the exit code. */
 static void test_ordinary(void) {
     int ready[2], ws = 0;
@@ -78,16 +73,21 @@ static void test_ordinary(void) {
     const pid_t first = fork();
     if (first == 0) {
         st_err err;
-        signal(SIGTERM, note);
-        if (!st_leash_start(1, &err) || write(ready[1], "r", 1) != 1)
+        if (!st_leash_start(1, &err) || st_leash_stopping() || write(ready[1], "r", 1) != 1)
             _exit(9);
-        for (int i = 0; i < 500 && got != SIGTERM; i++)
+        for (int i = 0; i < 500 && !st_leash_stopping(); i++)
             usleep(10000);
-        _exit(got == SIGTERM && !st_leash_broken() ? 42 : 9);
+        usleep(200000); /* writing the receipt: more signals arrive, and change nothing */
+        _exit(st_leash_stopping() && !st_leash_broken() ? 42 : 9);
     }
     char c = 0;
     CHECK(read(ready[0], &c, 1) == 1);
-    CHECK(kill(first, SIGTERM) == 0 && waitpid(first, &ws, 0) == first);
+    static const int signals[] = {SIGINT, SIGTERM, SIGTERM, SIGHUP, SIGQUIT};
+    for (size_t i = 0; i < sizeof signals / sizeof *signals; i++) {
+        CHECK(kill(first, signals[i]) == 0);
+        usleep(20000);
+    }
+    CHECK(waitpid(first, &ws, 0) == first);
     CHECK(st_exit_code(ws) == 42);
     close(ready[0]);
     close(ready[1]);

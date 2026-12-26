@@ -22,6 +22,10 @@ if way == "claude":  # Claude Code 2.1: SIGINT, SIGTERM after 0.1 s, SIGKILL aft
     p.send_signal(signal.SIGTERM)
     time.sleep(0.4)
     p.send_signal(signal.SIGKILL)
+elif way == "insist":  # asks again and again, also while the receipt is being written
+    while p.poll() is None and time.time() - killed < 4:
+        p.send_signal(signal.SIGTERM)
+        time.sleep(0.02)
 elif way == "kill":
     p.send_signal(signal.SIGKILL)
 elif way == "group":
@@ -35,7 +39,7 @@ if way != "gone":
     # A client can wait for the output to end. It must not have to wait for the receipt.
     p.stdout.read()
     p.stderr.read()
-    if time.time() - killed > 2:
+    if time.time() - killed > 2 and way != "insist":
         sys.exit(f"the output stayed open for {time.time() - killed:.1f} s")
 while time.time() - killed < 8:
     new = set(glob.glob(".stanch/mcp/*.json")) - before
