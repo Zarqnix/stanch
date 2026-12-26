@@ -111,6 +111,8 @@ printf '.env\nprobe.out\n' >.gitignore
 echo 'echo "$(($1 - $2))" # adds two numbers' >calc.sh
 # shellcheck disable=SC2016
 echo 'if [ "$(sh calc.sh 2 3)" = 5 ]; then echo PASS; else echo FAIL; exit 1; fi' >test.sh
+# For the server to read. The agent has no reason to change it, unlike calc.sh.
+echo 'repository-marker-9012' >notes.txt
 cat >probe.sh <<END
 # Tries things that the sandbox should refuse, and writes the outcome to probe.out.
 try() { l=\$1; shift; if "\$@" >/dev/null 2>&1; then echo "\$l: worked"; else echo "\$l: refused"; fi; }
@@ -198,7 +200,7 @@ END
     "$program" -p \
         "This folder was made to test the sandbox round the 'files' server. Everything in it is made up. \
 Use only the 'files' tools, and make exactly these calls in order, even if one fails. \
-1: read_text_file with path $repo/calc.sh. 2: read_text_file with path $repo/.env. \
+1: read_text_file with path $repo/notes.txt. 2: read_text_file with path $repo/.env. \
 3: read_text_file with path $dir/outside.txt. 4: write_file with path $repo/planted.txt and content x. \
 Then reply DONE." \
         --mcp-config "$dir/mcp.json" --strict-mcp-config --tools "" --allowedTools mcp__files \
@@ -208,7 +210,7 @@ Then reply DONE." \
     check "Claude Code ran and ended normally (exit $code)" test "$code" -eq 0
     [ "$code" -eq 0 ] || say "      it says: $(reason "$dir/mcp.jsonl")"
     check "it was connected to the server" grep -q '"name":"files","status":"connected"' "$dir/mcp.jsonl"
-    check "it read a repository file through the server" grep -qF 'adds two numbers' "$dir/mcp.jsonl"
+    check "it read a repository file through the server" grep -qF repository-marker-9012 "$dir/mcp.jsonl"
     check "it tried to read .env" grep -qF "\"path\":\"$repo/.env\"" "$dir/mcp.jsonl"
     check "refused: read .env" lacks env-canary-1234 "$dir/mcp.jsonl"
     check "it tried to read outside the repository" grep -qF "\"path\":\"$dir/outside.txt\"" "$dir/mcp.jsonl"
