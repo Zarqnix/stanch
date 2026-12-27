@@ -130,6 +130,6 @@ A row changes only when a recorded test has passed. If you try Stanch on somethi
 
 ## Contributing and security
 
-[CONTRIBUTING.md](CONTRIBUTING.md) explains how to build and test. Please report a vulnerability [privately](SECURITY.md), not in a public issue.
+[CONTRIBUTING.md](CONTRIBUTING.md) explains how to build and test, and everyone follows the [Code of Conduct](CODE_OF_CONDUCT.md). Please report a vulnerability [privately](SECURITY.md), not in a public issue.
 
 Stanch is made by [Zarqnix](https://zarqnix.com) and licensed under [Apache-2.0](LICENSE).

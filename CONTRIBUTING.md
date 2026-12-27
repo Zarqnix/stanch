@@ -1,6 +1,6 @@
 # Contributing to Stanch
 
-Thank you for helping. Bug reports, test reports from systems we have not tried, and patches are all welcome.
+Thank you for helping. Bug reports, test reports from systems we have not tried, and patches are all welcome. Everyone who takes part follows the [Code of Conduct](CODE_OF_CONDUCT.md).
 
 - **Found a way round the sandbox, or a receipt that should not be valid?** Report it [privately](SECURITY.md), not in an issue.
 - **Tried Stanch on an untested system or agent?** Send a [test report](https://github.com/Zarqnix/stanch/issues/new/choose), whether it worked or not.
