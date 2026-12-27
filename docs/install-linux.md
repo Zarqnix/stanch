@@ -9,7 +9,7 @@ Stanch needs Linux 6.2 or later with Landlock, and permission to create user nam
 ```sh
 sudo apt install build-essential libssl-dev git
 make
-sudo make install        # the same two files
+sudo make install        # the program and its AppArmor profile
 stanch selfcheck
 ```
 
@@ -24,7 +24,7 @@ Your signing key stays in `~/.config/stanch`.
 
 ## Why Ubuntu 24.04 needs an installed copy
 
-Ubuntu 24.04 lets only programs with an AppArmor profile create user namespaces. Both ways of installing put the profile in `/etc/apparmor.d/stanch` and loads it. The profile grants that one permission and restricts nothing, because the sandbox does the restricting.
+Ubuntu 24.04 lets only programs with an AppArmor profile create user namespaces. Both ways of installing put the profile in `/etc/apparmor.d/stanch` and load it. The profile grants that one permission and restricts nothing, because the sandbox does the restricting.
 
 - The profile matches `/usr/bin/stanch` and `/usr/local/bin/stanch` only. A copy in your home directory, or the `build/stanch` you just compiled, is refused.
 - The file must belong to root. If anyone could replace it, any program could borrow the permission.

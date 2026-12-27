@@ -1,0 +1,40 @@
+name: Bug report
+description: Something does not work as the documentation says
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        **Is it a way round the sandbox, or a false receipt that verifies?** Please [report it privately](https://github.com/Zarqnix/stanch/security/advisories/new) instead.
+
+        Do not paste tokens, keys or private code. A receipt contains the exact command line of the run.
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened?
+      description: What did you run, what did you expect, and what did Stanch print?
+      placeholder: |
+        $ stanch run -- ...
+        stanch: ...
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: How can we reproduce it?
+      description: The smallest example that shows the problem.
+    validations:
+      required: true
+  - type: textarea
+    id: version
+    attributes:
+      label: Output of `stanch --version`
+      description: It names the version, the system and the kind of sandbox.
+      render: text
+    validations:
+      required: true
+  - type: textarea
+    id: selfcheck
+    attributes:
+      label: Output of `stanch selfcheck`
+      render: text

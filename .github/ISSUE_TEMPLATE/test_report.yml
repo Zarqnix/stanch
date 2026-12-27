@@ -1,0 +1,34 @@
+name: Test report
+description: You tried Stanch on a system or with an agent that is not in the list of tested ones
+labels: [documentation]
+title: "Test report: "
+body:
+  - type: markdown
+    attributes:
+      value: Reports of failures are as useful as reports of success. Do not paste tokens, keys or private code.
+  - type: input
+    id: system
+    attributes:
+      label: System
+      description: Operating system and version, processor, and whether it is a desktop, a server or a virtual machine.
+      placeholder: Fedora 43, x86_64, desktop
+    validations:
+      required: true
+  - type: input
+    id: agent
+    attributes:
+      label: Agent or MCP server
+      description: Name and version, if you tried one.
+  - type: textarea
+    id: selfcheck
+    attributes:
+      label: Output of `stanch --version` and `stanch selfcheck`
+      render: text
+    validations:
+      required: true
+  - type: textarea
+    id: result
+    attributes:
+      label: What worked, and what did not?
+    validations:
+      required: true

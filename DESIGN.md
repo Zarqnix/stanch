@@ -1,18 +1,10 @@
 # Stanch design
 
-| | |
-|---|---|
-| Status | **Milestone 0 approved on 2026-12-24**, including D1–D12. Milestone 1 approved the same day: see [docs/milestone-1-review.md](docs/milestone-1-review.md). Milestone 2 approved the same day: see [docs/milestone-2-review.md](docs/milestone-2-review.md). Milestone 3 approved on 2026-12-25: see [docs/milestone-3-review.md](docs/milestone-3-review.md). Milestone 4 approved the same day: see [docs/milestone-4-review.md](docs/milestone-4-review.md). Milestone 5 approved the same day, up to a first pre-release: see [docs/milestone-5-review.md](docs/milestone-5-review.md) |
-| Date | 2026-12-24 |
-| Owner | Zarqnix Private Limited |
+This document describes how Stanch works, what it protects against, and why it was built this way. It matches version 0.1.0-rc.4.
 
 Stanch runs an AI coding agent or local MCP server inside an OS sandbox and writes a signed receipt describing the run. A CI job can verify that receipt offline before the code is merged.
 
-Labels used in this document:
-
-- **[Verified]**: tested on the development machine (Ubuntu 24.04.5, kernel 6.8, x86_64) or confirmed in the vendor documentation listed in section 13.
-- **[To test]**: expected, but must be proven in the named milestone before anything relies on it.
-- **[D1]**–**[D12]**: a reviewed decision. All are collected in section 11.
+**[Verified]** marks a statement about the operating system that was tested, not only read in its documentation. Labels such as **[D5]** and **[R41]** name a decision. Section 11 lists them all, and the code and the tests use the same names.
 
 ---
 
@@ -34,9 +26,9 @@ Labels used in this document:
 | The code being merged is the code Stanch saw at the end of the run | Only if CI recomputes the Git diff hash (section 5.4, **[D2]**) |
 | The sandbox was really active | **Not mathematically.** This is a statement by the key holder |
 
-The last row matters for product wording. A developer who controls both the laptop and the signing key can sign a false receipt. Hardware keys prevent key theft, but not misuse by the key's owner. Resisting a dishonest developer requires running Stanch on a machine they do not control, such as a CI runner with its own key.
+The last row matters. A developer who controls both the laptop and the signing key can sign a false receipt. Hardware keys prevent key theft, but not misuse by the key's owner. Resisting a dishonest developer requires running Stanch on a machine they do not control, such as a CI runner with its own key.
 
-"Mathematically proves an agent stayed inside its boundaries" is therefore stronger than the product can support. Suggested wording: **"Contains the agent with OS-enforced boundaries, and produces a tamper-evident, signed record of the run."** **[D1]**
+Stanch therefore does not claim to prove that an agent stayed inside its boundaries. It **contains the agent with boundaries that the operating system enforces, and produces a tamper-evident, signed record of the run [D1].**
 
 ### Out of scope
 
@@ -108,66 +100,37 @@ User secrets (`.env`, SSH, cloud and GPG credentials), files outside the workspa
 
 ### 3.1 Directory layout
 
-Files are created in the milestone shown.
-
 ```text
 stanch/
-├── DESIGN.md                     M0
-├── README.md  LICENSE  SECURITY.md
-├── Makefile                      M1
-├── include/stanch/               M1  Internal interfaces
+├── include/stanch/           Internal interfaces
 ├── src/
-│   ├── main.c  cli.c             M1  Entry point and argument parsing
-│   ├── policy.c  toml.c          M1  Effective policy; strict TOML subset
-│   ├── json.c  jcs.c             M1  Strict parser; RFC 8785 output
-│   ├── receipt.c  chain.c        M1  Schema, verification, chaining
-│   ├── gitstate.c                M1  HEAD and diff hash
-│   ├── util.c  random.c          M1  Memory, I/O; getrandom + fallback
-│   ├── crypto/
-│   │   ├── crypto.h              M1  Signer interface
-│   │   ├── ecdsa.c  keystore.c   M1  Shared encodings; key file handling
-│   │   ├── crypto_openssl.c      M1  Linux
-│   │   └── crypto_apple.c        M1  macOS Security framework
-│   ├── sandbox/
-│   │   ├── sandbox.h             M1  Backend interface
-│   │   ├── macos_seatbelt.c      M2
-│   │   ├── seatbelt_profile.c    M2  Builds the rules; tested on every platform
-│   │   ├── macos_log.c           M2  Reads the system log
-│   │   ├── refusals.c            M2  Counts refusals; tested on every platform
-│   │   ├── protect.c             M3  Finds the files that need protection
-│   │   ├── linux_run.c           M3  Outside: plans, starts and tidies up
-│   │   ├── linux_helper.c        M3  Inside: helper, process 1, last checks
-│   │   ├── linux_namespaces.c    M3  Namespaces and the new root
-│   │   ├── linux_landlock.c      M3
-│   │   ├── linux_seccomp.c       M3
-│   │   └── linux_init.c          M3  Waits, forwards signals, counts if asked
-│   ├── net/proxy.c               M4  Host allowlist proxy, a process of its own
-│   ├── supervise.c               M2  Signals and process cleanup
-│   ├── cmd_run.c  cmd_verify.c   M1–M3
-│   └── cmd_selfcheck.c           M2
-├── packaging/
-│   ├── apparmor/stanch           M3
-│   ├── install.sh                M5  Goes into each release archive
-│   └── homebrew/stanch.rb        M5  Formula for the tap's repository
+│   ├── main.c  cli.c         Entry point and argument parsing
+│   ├── cmd_run.c             stanch run and stanch mcp
+│   ├── cmd_verify.c          stanch verify
+│   ├── cmd_selfcheck.c       stanch selfcheck
+│   ├── policy.c  toml.c      Effective policy; strict TOML subset
+│   ├── json.c  jcs.c         Strict parser; RFC 8785 output
+│   ├── receipt.c  chain.c    Schema, verification, chaining
+│   ├── gitstate.c  tools.c   Diff hash and merge base; which Git may run
+│   ├── supervise.c  leash.c  Signals and process cleanup; the second process of stanch mcp
+│   ├── util.c  random.c      Memory, I/O; getrandom and its fallback
+│   ├── crypto/               Signing: OpenSSL on Linux, Security framework on macOS
+│   ├── net/proxy.c           Host allowlist proxy, a process of its own
+│   └── sandbox/              Seatbelt; namespaces, Landlock and seccomp; refusal counts
+├── packaging/                AppArmor profile, install script, Homebrew formula
+├── examples/                 Start scripts for agents
 ├── tests/
-│   ├── unit/  fuzz/              M1
-│   ├── vectors/                  M1  Shared JCS and receipt test vectors
-│   ├── interop/                  M1  Independent Python verifier
-│   ├── tools/mkreceipt.c         M1  Signs test receipts; never installed
-│   ├── integration/              M1+
-│   └── agents/                   M5  Real agents. Run by hand: they need an account
-├── examples/                     M5  Start scripts for agents
-├── tools/                        M1  Scripts behind `make ci`
-├── docs/receipt-spec.md          M1  Standalone spec for other verifiers
-└── .github/
-    ├── CODEOWNERS  dependabot.yml  M1
-    └── workflows/
-        ├── ci.yml                M1  Pull request checks; grows each milestone
-        ├── scheduled.yml         M1  Nightly fuzzing and weekly checks
-        └── release.yml           M5  Build twice, compare, test, attest, approve, publish
+│   ├── unit/  fuzz/  vectors/
+│   ├── integration/          Whole runs, including the escape tests
+│   ├── interop/              Independent verifier in Python
+│   ├── tools/                Helpers for tests; never installed
+│   └── agents/               Real agents. Run by hand: they need an account
+├── tools/                    Scripts behind make ci and the workflows
+├── docs/                     Guides, receipt specification, measurements
+└── .github/workflows/        ci, release and scheduled
 ```
 
-`stanch-action` and `homebrew-tap` are separate repositories, created in Milestone 5 after approval.
+The merge-gate action has a repository of its own: [Zarqnix/stanch-action](https://github.com/Zarqnix/stanch-action).
 
 **Build system: a plain Makefile.** The project is small and has two platforms, so CMake would add a dependency with little benefit.
 
@@ -260,14 +223,14 @@ The default stays strict, and `examples/` has a tested start script and policy f
 | `tool` | string | `"stanch"` |
 | `tool_version` | string | Semantic version |
 | `key_id` | string | SHA-256 of the public key (DER SubjectPublicKeyInfo), lowercase hex |
-| `public_key` | string | The same DER bytes, base64. **Addition to the brief [D3]** |
+| `public_key` | string | The same DER bytes, base64. See below **[D3]** |
 | `timestamp_utc` | string | Run end, `YYYY-MM-DDTHH:MM:SSZ`, from the local clock and so not independently trusted |
 | `platform` | object | `os`, `arch`, `backend`, `backend_version` (strings). `verify` accepts only `landlock` on Linux and `seatbelt` on macOS, with no override |
 | `command` | array of strings | Exact arguments |
 | `exit_code` | integer | As in section 4.1 |
 | `policy_hash` | string | SHA-256 of the effective policy (section 5.5) |
 | `network_mode` | string | `none`, `allow` or `allowlist` |
-| `refusal_count` | integer or null | Exact number of refused operations, or null if it is not known. Always null on macOS (section 6.1). On Linux, null unless `--count-refusals` was given (section 6.3) |
+| `refusal_count` | integer or null | The number of refused operations that were counted, or null if they were not **[R55]**. Always null on macOS (section 6.1). On Linux, null unless `--count-refusals` was given (section 6.3) |
 | `refusal_count_min` | integer or null | At least this many operations were refused. Null means nothing is known, not zero. Never above `refusal_count` **[R7]**. On Linux, always the same as `refusal_count` **[R11]** |
 | `git_head_sha` | string or null | `HEAD` when the run **started** |
 | `git_diff_sha256` | string or null | Section 5.4 |
@@ -278,7 +241,7 @@ All fields are always present. Unknown, missing or duplicate fields make a recei
 
 **Why `public_key` is needed:** `key_id` is only a hash. Without the key itself, `stanch verify receipt.json` has nothing to check the signature with.
 
-**Command-line secrets:** arguments are recorded exactly, so a token on the command line would end up in the receipt. The documentation will direct users to environment variables. Environment values are never recorded.
+**Command-line secrets:** arguments are recorded exactly, so a token on the command line would end up in the receipt. Use environment variables instead. Environment values are never recorded.
 
 ### 5.2 Canonical form
 
@@ -346,7 +309,7 @@ A prototype covered a modified file, a deletion, an untracked file with a space 
 - **Which Git runs [R34].** A folder that a command can write to is often on `PATH`: a virtual environment in the project, or `node_modules/.bin` under `npm run`. Stanch therefore ignores every folder on `PATH` that is not in `/usr`, `/bin`, `/sbin` or `/opt`, that others than root can change (Homebrew's own `bin` folders are the exception), that is part of any repository, or that is inside the workspace or a path the policy makes writable. It starts Git by its full path, before the command runs, and passes only the remaining folders to it, so that a helper such as `git-lfs` comes from them too. With no such Git, Stanch refuses with exit 71. People who keep Git or `git-lfs` only in their home directory must install it in a system folder.
 - **Libraries.** `LD_LIBRARY_PATH` can name a project folder, and an empty part of it means the current one. The Linux build looks in the system's library folders first, and Git gets neither `LD_*` nor `DYLD_*`. The macOS build uses the hardened runtime, which makes the system ignore `DYLD_*` while System Integrity Protection is on. GitHub's Macs have that protection off, so the test was run by hand on a Mac with the protection on (macOS 27.2.1), and passed.
 
-**Checking it in CI [D2].** The brief's `verify` command checks only the receipt. On its own, an attacker could attach any valid receipt to any code (T11). This option closes the gap:
+**Checking it in CI [D2].** On its own, a valid receipt says nothing about the code next to it: an attacker could attach any valid receipt to any code (T11). These options close the gap:
 
 ```text
 stanch verify <receipt.json> --repo <dir> [--base <sha>] [--head <sha>]
@@ -412,7 +375,7 @@ A chain detects edited or removed links in the middle. It cannot reveal that a u
 - **Redirected files** outside the workspace work. The command may also ask for their size and type, which macOS 27 requires.
 - **`~/.gitconfig` is not readable.** Stanch passes only the user's Git name and email to the command.
 
-**Refusal counting [R7].** Seatbelt reports refusals to the macOS system log, and macOS can lose those reports without saying so. An exact count is therefore not possible. Receipts from macOS carry a **minimum**, and `refusal_count` is always null. The measurements are in [docs/milestone-2-refusal-counting.md](docs/milestone-2-refusal-counting.md).
+**Refusal counting [R7].** Seatbelt reports refusals to the macOS system log, and macOS can lose those reports without saying so. An exact count is therefore not possible. Receipts from macOS carry a **minimum**, and `refusal_count` is always null. The measurements are in [docs/refusal-counting.md](docs/refusal-counting.md).
 
 - Each run has a random tag, so only its own refusals are counted.
 - Repeated refusals arrive as one line plus "N duplicate reports", which is added to the count.
@@ -488,7 +451,7 @@ Step 3 cannot refuse the write when it happens. A program outside the sandbox th
 |---|---|---|---|
 | Ubuntu 22.04 image on GitHub | 6.8 | 4 | **Passes** |
 | Ubuntu 24.04 image on GitHub (x86_64, arm64) | 7.0 | 8 | **Passes**, with the AppArmor profile |
-| Ubuntu 24.04 as installed, kernel 6.8 | 6.8 | 4 | Not tested as a whole. Its kernel and its AppArmor rules each pass above |
+| Ubuntu 24.04 on a server, its own kernel | 6.8 | 4 | **Passes**, with the AppArmor profile |
 | Ubuntu 22.04, original kernel | 5.15 | 1 | **Refuses** with exit 71. Tested on the real kernel in a virtual machine |
 
 **AppArmor on Ubuntu 24.04.** By default, creating a user namespace appears to succeed, but the process then has no powers in it. **[Verified]** Checking only that `unshare()` succeeded would give the wrong answer, so Stanch tries to use the namespace. GitHub's 24.04 machines apply the same restriction: an uninstalled copy of Stanch is refused there, and CI checks that it exits with 71.
@@ -522,7 +485,7 @@ profile stanch /usr/{,local/}bin/stanch flags=(unconfined) {
 | `gdb`, `strace`, AddressSanitizer's leak check | Work | Fail, because Linux allows one tracer for each process |
 | Protection | The same | The same |
 
-The measurements, and the reasons for this choice, are in [docs/milestone-3-refusal-counting.md](docs/milestone-3-refusal-counting.md).
+The measurements, and the reasons for this choice, are in [docs/refusal-counting.md](docs/refusal-counting.md).
 
 - **Stanch never signs a partial number.** Counting only what is cheap to count would leave out file refusals, so an agent that tried to read `.env` 5,000 times could show "at least 0".
 - **The tracer only counts.** The kernel enforces every rule, so a counting error cannot open the sandbox.
@@ -543,7 +506,7 @@ The measurements, and the reasons for this choice, are in [docs/milestone-3-refu
 | `allowlist` | Only Stanch's local proxy port is reachable | Empty namespace, with one port that leads to Stanch's proxy |
 | `allow` | Network permitted | Host network |
 
-**Default: `none` [D5].** The brief does not state a default. Secure-by-default fits the product, and the error message will suggest `--net-allow`.
+**Default: `none` [D5].** Whoever needs the network says so.
 
 On macOS, `none` also blocks loopback, so local development servers fail. On Linux they work within the sandbox. With `allow`, programs can reach services on the user's machine and local network.
 
@@ -611,21 +574,9 @@ The exit-71 tests run Stanch under a test tool that makes one chosen system call
 
 Users of a security tool must be able to trust how it is built. The pipeline therefore has two jobs: catch defects before merge, and let anyone check that a release came from the published source.
 
-### 9.1 Rollout [D11]
+### 9.1 Where it runs
 
-The brief places CI in Milestone 5. I recommend **building it up from Milestone 1**, so each milestone is approved on test results and not on my word. Milestone 5 then adds only releases and distribution.
-
-| Milestone | Pipeline work |
-|---|---|
-| M1 | `make ci` runs every local check. Pull request workflow for Linux builds, tests, sanitizers, fuzzing and static analysis; macOS crypto build |
-| M2 | macOS sandbox, refusal and signal tests |
-| M3 | Linux escape suite, exit-71 tests, cross-platform receipt job |
-| M4 | Network isolation and MCP tests |
-| M5 | Release pipeline, `stanch-action`, Homebrew tap |
-
-Hosted CI has run at [Zarqnix/stanch](https://github.com/Zarqnix/stanch) since Milestone 1. `make ci` covers only the machine it runs on.
-
-**Cost.** Standard GitHub runners, including arm64 and macOS, are free and unlimited for public repositories. A private repository would consume a limited allowance. No paid service is used.
+All checks run on GitHub's own machines, which are free for public repositories, including arm64 and macOS. `make ci` runs every check that one Linux machine can do.
 
 ### 9.2 Pull request checks
 
@@ -673,16 +624,16 @@ OpenSSF Scorecard is not used: the repository allows only actions made by GitHub
 | Text from a pull request runs as a command | Untrusted values pass through environment variables, never directly into scripts |
 | A poisoned cache reaches a release | Release builds use no caches or artifacts from other workflows |
 | Stolen release credentials | None are stored. Release jobs use short-lived GitHub identity tokens |
-| Rules are quietly weakened | Rulesets protect `main` and `v*` tags: no force-push, no deletion, signed commits, linear history |
+| Rules are quietly weakened | `main` accepts only commits on which `ci-ok` has passed, with no force-push and no deletion, for administrators too. Nobody can move or delete a `v*` tag |
 | A credential or key is pushed by mistake | GitHub's secret scanning, which also blocks the push **[R36]** |
 | A dependency has a known flaw | Dependabot alerts **[R36]** |
 | Vulnerability reports have nowhere to go | `SECURITY.md` and GitHub private vulnerability reporting |
 
-**Code review [D12].** CODEOWNERS covers `src/crypto/`, `src/sandbox/`, `.github/` and `packaging/`. GitHub does not let authors approve their own pull requests, so mandatory review would block a single maintainer. Until there is a second maintainer, all checks are mandatory but independent review is not, and the documentation will say so.
+**Code review [D12].** CODEOWNERS covers `src/crypto/`, `src/sandbox/`, `.github/` and `packaging/`. GitHub does not let authors approve their own pull requests, so mandatory review would block a single maintainer. Until there is a second maintainer, all checks are mandatory, but review by another person is not.
 
 ### 9.5 Release pipeline
 
-A release starts from a signed `vX.Y.Z` tag, created only after your approval. The workflow is `.github/workflows/release.yml`.
+A release starts from a signed `vX.Y.Z` tag, created only after the owner has approved it. The workflow is `.github/workflows/release.yml`.
 
 ```text
 tag
@@ -698,11 +649,11 @@ tag
                                       └─► publish: GitHub Release, with SHA256SUMS and an SBOM
 ```
 
-- **A rehearsal runs on every push to a milestone branch.** It does everything up to and including the test step. Attesting and publishing happen only for a tag.
+- **A rehearsal runs on every push to a release branch.** It does everything up to and including the test step. Attesting and publishing happen only for a tag.
 - **The tested files are the published files.** Nothing is rebuilt after testing.
 - **Archives are reproducible.** `make dist` gives the same bytes for the same commit: no debugging data, entries in a fixed order, and the commit's time in place of the build's. CI builds each commit in two folders and compares.
 - **The Linux archives are built in an Ubuntu 22.04 container,** pinned by its digest, so that they run on 22.04 and later. Users still need no Docker.
-- **Provenance.** GitHub artifact attestations record which commit and workflow produced each file. We will not claim an SLSA level until it has been checked.
+- **Provenance.** GitHub artifact attestations record which commit and workflow produced each file. No SLSA level is claimed, because none has been checked.
 - **SBOM.** An SPDX file lists the archives and the OpenSSL requirement.
 - **Checking a release:** `gh attestation verify <archive> -R Zarqnix/stanch`, or compare with `SHA256SUMS`.
 - **Published files never change.** A bad release is marked as withdrawn and replaced by a new version.
@@ -727,9 +678,9 @@ The action has a repository of its own: [Zarqnix/stanch-action](https://github.c
 
 ### 9.7 Homebrew: `homebrew-tap`
 
-`packaging/homebrew/stanch.rb` uses the exact archives and SHA-256 values of a release. It is for macOS only: on Ubuntu 24.04 a copy outside `/usr` cannot create a sandbox (section 6.2), so Linux users install the archive with its `install.sh`. In the tap's own repository, CI will run `brew audit --strict`, install the formula and run `brew test` before merge. None of that can run before a release exists.
+`packaging/homebrew/stanch.rb` uses the exact archives and SHA-256 values of a release. It is for macOS only: on Ubuntu 24.04 a copy outside `/usr` cannot create a sandbox (section 6.2), so Linux users install the archive with its `install.sh`. The tap does not exist yet: it comes with version 0.1.0.
 
-### 9.8 Limits to document
+### 9.8 Limits
 
 - A pull request can edit its own workflow file. The gate needs a repository ruleset to be meaningful (T13), which must also require branches to be up to date (T11a).
 - Provenance shows where a binary was built. It does not show that the source is free of flaws.
@@ -764,62 +715,46 @@ A row changes only when a recorded test passes. Receipt handling is tested on ma
 
 ## 11. Decisions
 
-All recommendations were approved on 2026-12-24, with one condition on D9.
+The names have no meaning of their own. They let the code, the tests and this document refer to the same decision.
 
-| ID | Question | Recommendation |
+| Name | Question | Decision |
 |---|---|---|
-| **D1** | Keep the "mathematically proves" claim? | **No.** Use the wording in section 1 |
-| **D2** | Add `verify --repo` so CI confirms the receipt matches the code? | **Yes.** Without it, the gate can be bypassed with any valid receipt |
-| **D3** | Add `public_key` to the receipt? | **Yes.** Offline verification needs it |
-| **D4** | How should agents access their home-directory state? | Strict default, with tested opt-in example policies |
-| **D5** | Default network mode? | `none` |
-| **D6** | Filter environment variables? | **Yes.** Pass a basic set; everything else is opt-in |
-| **D7** | Also write-protect editor and agent config (`.vscode/`, `.idea/`, `.mcp.json`, `.claude/settings*.json`)? | **Yes** |
-| **D8** | Is the workspace read-only for MCP servers? | **Yes.** Servers that edit files will not work in v1 |
-| **D9** | How to count refusals on Linux? | Option A, starting with a prototype in M3. **Condition:** report the wall-clock overhead on `npm install` and on a compile. If it exceeds about 25%, reconsider: make counting opt-in, or record null on kernels before Landlock ABI 7 |
-| **D10** | Minimum Landlock version? | ABI 3, which excludes Ubuntu 22.04's original kernel |
-| **D11** | Start CI in Milestone 1 instead of Milestone 5? | **Yes.** Each milestone is then approved on test evidence |
-| **R7** | macOS cannot give an exact refusal count (found in M2). What should the receipt say? | **Approved:** `refusal_count` is null on macOS, and the new `refusal_count_min` holds a minimum |
-| **R11** | Counting on Linux costs 11% to 33% and stops debuggers (found in M3). When should it run? | **Approved:** only with `--count-refusals`. Otherwise both fields are null. Never a partial number |
-| **R13** | Linux cannot refuse a protected name created deep in the workspace. What should happen? | **Approved, strict:** rename it after the run and withhold the receipt, with exit 70 |
-| **R17** | May `stanch mcp` take `--policy`? | **Approved:** for named environment variables and extra read-only paths. Nothing becomes writable |
-| **R20** | On macOS under `--net-allow`, may confined programs use the system's certificate service? | **No,** and no option opens it in v1. Apple's `curl` and Git can therefore fail to verify some sites |
-| **R34** | Which Git may Stanch run? | **Approved:** only one from a system folder, with a `PATH` of system folders only for its helpers. Otherwise refuse |
-| **R35** | Release while the code scanner has an open alert? | **No.** Fix it, or dismiss it with a written reason |
-| **R41** | Clients kill `stanch mcp` before it can write its receipt. What should happen? | **Approved:** a second process survives, stops the server and writes the receipt, with a hard limit of 5 seconds. `stanch run` is unchanged |
-| **R53** | Several common ancestors, policy paths through links, and files that Git waits for | **Refuse** each of them |
+| **D1** | Does Stanch prove that an agent stayed inside? | **No.** It contains the agent and records the run. See section 1 |
+| **D2** | How does CI know that a receipt belongs to the code? | `verify --repo` recomputes the hash. Without it, any valid receipt would pass a gate |
+| **D3** | Is the public key part of the receipt? | **Yes.** Checking offline needs it |
+| **D4** | How do agents reach their state in the home directory? | Not by default. A tested example policy opens what each one needs |
+| **D5** | Which network mode is the default? | `none` |
+| **D6** | Are environment variables filtered? | **Yes.** A basic set passes. Everything else must be named |
+| **D7** | Are the settings of editors and agents protected (`.vscode/`, `.idea/`, `.mcp.json`, `.claude/settings*.json`)? | **Yes,** against writing |
+| **D8** | Can an MCP server write to the workspace? | **No.** Servers that edit files do not work in this version |
+| **D9** | How are refusals counted on Linux? | With seccomp and `ptrace`. See R11 for when |
+| **D10** | Which Landlock version is needed? | 3 or later, which leaves out Ubuntu 22.04's original kernel |
+| **D12** | Must another person review each change? | Yes, once there is a second maintainer. Until then, all automated checks must pass |
+| **R7** | macOS cannot give an exact number of refusals. What does the receipt say? | `refusal_count` is null, and `refusal_count_min` holds a minimum |
+| **R11** | Counting on Linux costs 11% to 33% and stops debuggers. When does it run? | Only with `--count-refusals`. Otherwise both fields are null. Never a partial number |
+| **R13** | Linux cannot refuse a protected name that is created deep in the workspace. What happens? | It is renamed after the run, and there is no receipt (exit 70) |
+| **R17** | What may a policy give an MCP server? | Named environment variables and more paths to read. Nothing to write |
+| **R20** | May confined programs on macOS use the system's certificate service with `--net-allow`? | **No,** and no option opens it. Apple's `curl` and Git can therefore fail to verify some sites |
+| **R34** | Which Git may Stanch run? | Only one from a system folder, whose helpers come from system folders too. Otherwise Stanch refuses |
+| **R35** | Can a release have an open alert from the code scanner? | **No.** It is fixed, or dismissed with a written reason |
+| **R36** | Are GitHub's secret scanning and dependency alerts on? | **Yes** |
+| **R41** | Clients kill `stanch mcp` before it can write its receipt. What happens? | A second process survives, stops the server and writes the receipt, for at most 5 seconds |
+| **R53** | Several common ancestors, policy paths through links, and files that Git would wait for | Each is refused |
 | **R54** | What may `.stanch/` hold? | Only valid receipts, by a trusted key if any is named |
-| **R55** | Is the refusal count on Linux exact? | It counts a fixed list of operations, and is no longer called exact |
+| **R55** | Is the number of refusals on Linux exact? | It covers a fixed list of operations, so it is not called exact |
 | **R56** | Is the receipt of a failed command valid? | **Yes,** and `verify` says that the command failed |
 | **R58** | Which policy files are refused? | Every one that a command could change. Inside a repository, only a `stanch.toml` at the top is accepted |
-| **D12** | Require independent code review before merging? | Yes, once there is a second maintainer. Until then, require all automated checks |
 
 The licence is **Apache-2.0**, chosen for its explicit patent grant.
 
 ---
 
-## 12. Milestones and prerequisites
-
-| Milestone | Done when | Needs from you |
-|---|---|---|
-| **M0** Design | This document is approved | Review |
-| **M1** Core and crypto | Receipts sign, verify and chain; the every-byte tamper test and Git tests pass on Linux; `make ci` passes | A C compiler, `make` and `libssl-dev` on this machine. Optional: approval to create `Zarqnix/stanch`, so hosted CI can run |
-| **M2** macOS | `selfcheck` and the escape suite pass, and the refusal minimum is never above the true number **[R7]** | **A Mac, or approval to use GitHub's macOS runners** |
-| **M3** Linux | Escape suite and exit-71 tests pass; receipts from real runs verify both ways | `sudo` to install the AppArmor profile |
-| **M4** Network and MCP | No traffic escapes `none`; allowlist and MCP tests pass | None |
-| **M5** Release | Full CI matrix and a trial pre-release pass; action and tap CI pass | Approval for each repository, tag and release |
-
-The macOS crypto backend was written on Linux and is tested on GitHub's macOS runners. `stanch mcp` and `--net-allow` arrived with Milestone 4.
-
----
-
-## 13. Sources
+## 12. Sources
 
 - [Landlock kernel documentation](https://docs.kernel.org/userspace-api/landlock.html)
 - [Ubuntu 24.04 release notes: user namespace restrictions](https://discourse.ubuntu.com/t/ubuntu-24-04-lts-noble-numbat-release-notes/39890)
 - [seccomp_unotify(2)](https://man7.org/linux/man-pages/man2/seccomp_unotify.2.html): warns against using notification to enforce policy
 - [Chromium: macOS sandbox debugging](https://chromium.googlesource.com/chromium/src/+show/HEAD/docs/mac/sandbox_debugging.md): reading Seatbelt denials from the log
-- [Runner image release notes](https://newreleases.io/project/github/actions/runner-images/release/ubuntu22%2F20260804.255) and [retirement dates](https://agentdeals.dev/shutdowns/github-actions-2027-03-23-github-actions-ubuntu-22-04-runner-images-ubuntu-22-04-ubuntu-22-04-arm): third-party copies; confirm with GitHub before M5
 - [GitHub-hosted runners](https://docs.github.com/en/actions/reference/runners/github-hosted-runners): labels and free use for public repositories
 - [GitHub artifact attestations](https://docs.github.com/en/actions/concepts/security/artifact-attestations): provenance and SLSA levels
 - [RFC 8785: JSON Canonicalization Scheme](https://www.rfc-editor.org/rfc/rfc8785)

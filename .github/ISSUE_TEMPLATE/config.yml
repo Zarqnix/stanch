@@ -1,0 +1,5 @@
+blank_issues_enabled: true
+contact_links:
+  - name: Report a vulnerability
+    url: https://github.com/Zarqnix/stanch/security/advisories/new
+    about: A way round the sandbox, or a false receipt that verifies. Please report it privately, not in an issue.
