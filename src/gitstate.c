@@ -22,8 +22,8 @@
 #define MAX_STDERR 4096
 /* Nothing in a repository may keep Stanch waiting for ever. Hashing all files of a
  * large one takes time, and everything else is quick. */
-#define LIMIT_MS (2 * 60 * 1000)
-#define HASH_LIMIT_MS (15 * 60 * 1000)
+#define LIMIT_MS INT64_C(120000)
+#define HASH_LIMIT_MS INT64_C(900000)
 
 extern char **environ;
 

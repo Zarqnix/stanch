@@ -116,6 +116,7 @@ jobs:
           tests/integration/test_net.sh
           tests/integration/test_mcp.sh
           tests/integration/test_planted.sh
+          tests/integration/test_runs.sh
         env:
           STANCH: /usr/local/bin/stanch
           NEED_SANDBOX: 1
