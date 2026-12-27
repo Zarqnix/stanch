@@ -45,6 +45,43 @@ printf '[filesystem]\nread = ["%s/work/library/include/docs"]\n' "$HOME" >"$T/po
 mkdir "$HOME/docs"
 expect 64 "goes through the link" "$STANCH" run --policy "$T/policy2.toml" -- true
 
+# --- A policy file that a command can change or replace for the next run [R58] ---
+new_repo "$HOME/work/config"
+cd "$HOME/work/config" || exit 1
+new_repo "$HOME/work/outer"
+new_repo "$HOME/work/outer/nested"
+mkdir -p tools "$HOME/.start" "$HOME/plain"
+for dir in . tools "$HOME/work/outer/nested" "$HOME/.start" "$HOME/plain"; do
+    for name in policy stanch; do printf '[network]\nmode = "none"\n' >"$dir/$name.toml"; done
+done
+commit . policies
+top="put it at the top of the repository"
+expect 64 "$top" "$STANCH" run --policy policy.toml -- true
+expect 64 "$top" "$STANCH" run --policy tools/policy.toml -- true
+# Its folder could be moved away, and one with another stanch.toml put in its place.
+expect 64 "$top" "$STANCH" run --policy tools/stanch.toml -- true
+expect 64 "$top" "$STANCH" run --policy "$HOME/work/config/tools/../tools/stanch.toml" -- true
+cd "$HOME/work/outer/nested" || exit 1
+expect 64 "$top" "$STANCH" run --policy stanch.toml -- true
+cd "$HOME/work/app" || exit 1
+expect 64 "$top" "$STANCH" run --policy ../config/policy.toml -- true # another repository
+expect 0 "receipt written" "$STANCH" run --policy ../config/stanch.toml -- true
+cd "$HOME/plain" || exit 1 # a workspace without Git
+expect 64 "$top" "$STANCH" run --policy policy.toml -- true
+expect 64 "$top" "$STANCH" mcp --policy policy.toml -- true
+expect 0 "receipt written" "$STANCH" run --policy stanch.toml -- true
+cd "$HOME/work/config" || exit 1
+expect 0 "receipt written" "$STANCH" run --policy "$HOME/.start/policy.toml" -- true
+git init -q "$HOME" # some people keep their settings in a repository
+expect 0 "receipt written" "$STANCH" run --policy "$HOME/.start/policy.toml" -- true
+rm -rf "$HOME/.git"
+printf '[filesystem]\nwrite = ["~/.start"]\n' >"$HOME/.start/policy.toml"
+expect 64 "$top" "$STANCH" run --policy "$HOME/.start/policy.toml" -- true
+ln -s "$HOME/.start" linked
+expect 64 "reached through the link" "$STANCH" run --policy linked/stanch.toml -- true
+"$STANCH" run --policy stanch.toml -- /bin/sh -c 'echo "[network]" >stanch.toml; rm -f stanch.toml; mv tools/stanch.toml stanch.toml; mv stanch.toml away' >"$T/out" 2>&1
+grep -q 'mode = "none"' stanch.toml || die "a command changed the policy"
+
 # --- Files for which Git would wait for ever [R53] ---
 new_repo "$HOME/work/pipes"
 cd "$HOME/work/pipes" || exit 1

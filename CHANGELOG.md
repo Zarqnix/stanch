@@ -10,6 +10,7 @@ A pre-release. Use it for testing only. **Please do not use earlier versions.**
 
 - **The merge gate could be tricked.** With several common ancestors between a branch and its base, `verify --base` looked at only one. Someone without a trusted key could reuse another person's receipt to undo work on the base, and the usual diff did not show it. Such histories are now refused, and so are shallow clones.
 - **A policy path could be replaced.** If a policy let a command write to a folder inside another repository, an earlier run there could replace that folder by a link to the home directory, and the next run could write there. Policy paths that go through a link are now refused, unless the link belongs to the system.
+- **A command could loosen its own policy for the next run,** if the policy file was inside a repository under a name other than `stanch.toml`, or deeper down. Such files are now refused. Name the file `stanch.toml` and put it at the top of the repository, or keep it outside any repository.
 - **Stanch could wait for ever** if a command left a pipe with a name that Git reads, such as `.gitignore`. Such files are now refused, and Git commands have a time limit.
 - **Files could hide in `.stanch/`,** which the hash does not cover. Everything added there must now be a valid receipt, signed by a trusted key if any is named. Damaged commits that hide files from Git's own search are refused.
 

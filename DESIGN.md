@@ -73,7 +73,7 @@ User secrets (`.env`, SSH, cloud and GPG credentials), files outside the workspa
 | T5 | Plant code that Git runs later, outside the sandbox | `.git/config`, hooks and related files are write-protected | See T6 |
 | T6 | Plant code that other tools run later (`package.json`, `Makefile`, editor tasks) | Editor and agent config protected **[D7]** | Build files must stay writable. **Run builds in the sandbox too** |
 | T6a | Plant a program or library that **Stanch itself** starts later, outside the sandbox | Only a Git from a system folder; system folders only for its helpers; the system's own libraries first (section 5.4) **[R34]** | A project folder on `PATH` still lets the command plant programs that the *user* starts later |
-| T7 | Weaken the next run's policy | `stanch.toml`, `.stanch/` and receipts are write-protected | None known |
+| T7 | Weaken the next run's policy | `stanch.toml`, `.stanch/` and receipts are write-protected. A policy file that a command could change or replace is refused **[R58]** | A policy kept in a folder without Git where commands also run |
 | T8 | Steal the signing key or forge a receipt | Key is outside the workspace and invisible inside; signing happens in the parent process | A4 |
 | T9 | Escape through a local service (Docker socket, SSH agent, D-Bus) | Sockets hidden on Linux, denied on macOS | Services listening on TCP when `--net=allow` is used |
 | T10 | Outlive the run | PID namespace on Linux; process tracking on macOS | macOS stragglers remain confined (section 6.1) |
@@ -229,6 +229,8 @@ pass = ["ANTHROPIC_API_KEY"]
 ```
 
 **A path must not go through a link,** except for links that belong to the system. A command of an earlier run could have replaced a folder on the way by a link to your home directory **[R53]**. Stanch names the real path to write instead.
+
+**A command must not be able to change its own policy [R58].** Stanch refuses a policy file that a command could write to or replace, now or in a run in another repository. Inside a repository, only a `stanch.toml` at the top is accepted. Its name is write-protected, and the top folder cannot be moved from inside. Deeper down, a command could move the folder away and put one with another `stanch.toml` in its place. Outside any repository, every name is accepted, but not in a folder that the policy itself makes writable, and not through a link. Stanch cannot know which other folders without Git you have run commands in: do not keep policies there.
 
 A policy cannot unlock the built-in sensitive paths. The only exception is exact template names under `allow_env_templates`. Command-line options override the file. Stanch reads the file only when `--policy` is given, and never discovers one silently.
 
@@ -784,6 +786,7 @@ All recommendations were approved on 2026-12-24, with one condition on D9.
 | **R54** | What may `.stanch/` hold? | Only valid receipts, by a trusted key if any is named |
 | **R55** | Is the refusal count on Linux exact? | It counts a fixed list of operations, and is no longer called exact |
 | **R56** | Is the receipt of a failed command valid? | **Yes,** and `verify` says that the command failed |
+| **R58** | Which policy files are refused? | Every one that a command could change. Inside a repository, only a `stanch.toml` at the top is accepted |
 | **D12** | Require independent code review before merging? | Yes, once there is a second maintainer. Until then, require all automated checks |
 
 The licence is **Apache-2.0**, chosen for its explicit patent grant.

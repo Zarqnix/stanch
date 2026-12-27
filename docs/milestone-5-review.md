@@ -108,6 +108,7 @@ The nightly workflow also tries the newest systems. This was its first run.
 | **R51** | Review the security-critical code once more? | Done on 2026-12-27, by three reviewers with fresh eyes. They found the faults that `v0.1.0-rc.4` fixes |
 | **R53 to R56** | How to fix them | See DESIGN.md, section 11 |
 | **R57** | Release the fixes as `v0.1.0-rc.4`? | Approved. `v0.1.0` follows after at least three more days |
+| **R58** | Refuse a policy file that a command could change for the next run? | Approved. While testing it, a second way turned up: moving a folder that holds a `stanch.toml`. So inside a repository only the one at the top is accepted |
 
 **Found while preparing `v0.1.0-rc.2`:** macOS receipts broke the R7 rule that the minimum is never above the true number. On busy Macs, 18 of 61 self-checks of the normal build failed, with counts up to twice the truth. The Milestone 2 tests had only ever run one command at a time. The cause was the saved log, which returned some events twice.
 

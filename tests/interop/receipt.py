@@ -209,6 +209,10 @@ def mutants(source, out):
                                  "2026-01-01T00:00:00+00:00", "2026-01-01T00:00:00.0Z"]
     changes["command"] += [[], [""], ["a", 1], "a", ["a\0b"]]
     changes["exit_code"] += [-1, 256, "0", True]
+    changes["refusal_count"] += [-1, "0", True]
+    changes["refusal_count_min"] += [-1, "0", True]
+    if good["platform"]["os"] == "macos":
+        changes["refusal_count_min"].remove(0)  # "at least 0" is a valid answer there
     changes["policy_hash"] += ["A" * 64, "a" * 63]
     changes["network_mode"] += ["None", ""]
     changes["git_head_sha"] += ["a" * 41, "HEAD"]

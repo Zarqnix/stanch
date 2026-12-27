@@ -49,7 +49,7 @@ static bool in_system(const char *path) {
     return false;
 }
 
-static bool is_repository(const char *dir) {
+bool st_tools_is_repository(const char *dir) {
     char *git = st_asprintf("%s/.git", dir);
     struct stat sb;
     bool yes = lstat(git, &sb) == 0;
@@ -72,7 +72,7 @@ static bool in_repository(const char *path) {
     char *p = st_strdup(path);
     bool found = false;
     do
-        found = !listed(brew_roots, p) && is_repository(p);
+        found = !listed(brew_roots, p) && st_tools_is_repository(p);
     while (!found && go_up(p));
     free(p);
     return found;
@@ -106,7 +106,7 @@ void st_tools_add_workspace(st_strv *workspaces, const char *dir) {
     }
     st_strv_add(workspaces, real);
     do
-        if (is_repository(real))
+        if (st_tools_is_repository(real))
             st_strv_add(workspaces, real);
     while (go_up(real));
     free(real);

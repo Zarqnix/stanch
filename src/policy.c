@@ -331,8 +331,7 @@ bool st_policy_finish(st_policy *p, st_err *err) {
     return true;
 }
 
-/* The first link on the way to `path` that does not belong to the system, or NULL. */
-static char *foreign_link(const char *path) {
+char *st_foreign_link(const char *path) {
     char *p = st_strdup(path);
     for (char *end = p + 1;; end++) {
         end += strcspn(end, "/");
@@ -352,7 +351,7 @@ static char *foreign_link(const char *path) {
 static bool resolve_paths(st_strv *paths, st_strv *links, const char *home, st_err *err) {
     for (size_t i = 0; i < paths->n; i++) {
         const char *path = paths->v[i];
-        char *link = foreign_link(path), *real = st_resolve(path);
+        char *link = st_foreign_link(path), *real = st_resolve(path);
         bool ok = !link;
         if (link)
             st_err_set(err,

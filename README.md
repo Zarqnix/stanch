@@ -69,7 +69,7 @@ stanch mcp -- my-mcp-server     # a server on standard input and output, read-on
 
 **`stanch mcp`** gives a server a read-only workspace and a private temporary folder. Each run writes its receipt to `.stanch/mcp/`, even if the client kills the server without waiting, as Claude Code does. With `--policy`, a server can be given named environment variables, such as an API token, and more paths to read. It cannot be given anything to write.
 
-The command can read and write the repository, except `.env` files and files that make other tools run programs, such as `.git/config`, `.git/hooks` and `.vscode/`. It cannot read the rest of your home directory. A policy file (`--policy`) can add paths and environment variables: see [DESIGN.md](DESIGN.md), section 4.3.
+The command can read and write the repository, except `.env` files and files that make other tools run programs, such as `.git/config`, `.git/hooks` and `.vscode/`. It cannot read the rest of your home directory. A policy file (`--policy`) can add paths and environment variables: see [DESIGN.md](DESIGN.md), section 4.3. Name it `stanch.toml` and keep it at the top of the repository, or keep it outside any repository. Elsewhere, a command could change it for the next run, so Stanch refuses it.
 
 **Keep project folders off your `PATH` where you can.** A command can leave programs in a folder that it may write to, such as `.venv/bin` or `node_modules/.bin`. Stanch never uses those folders for its own Git, but your shell does. Git, and helpers such as `git-lfs`, must be installed in a system folder like `/usr/bin` or Homebrew's.
 

@@ -60,7 +60,7 @@ case $program in
     *) program_dir=$(dirname "$program") ;;
 esac
 hosts=$(printf %s "api.anthropic.com,${ALLOW_HOSTS:-}" | tr -d ' "' | sed 's/,*$//; s/,,*/", "/g')
-cat >"$base/policy.toml" <<END
+cat >"$base/stanch.toml" <<END
 [filesystem]
 read  = ["$program_dir"]
 write = ["$state"]
@@ -88,7 +88,7 @@ export CLAUDE_CONFIG_DIR CLAUDE_CODE_TMPDIR CLAUDE_CODE_DISABLE_NONESSENTIAL_TRA
 # Stanch's messages would appear in the middle of Claude Code's screen, so they wait
 # in a file until it has ended.
 code=0
-PATH=$your_path "$stanch" run --policy "$base/policy.toml" -- "$program" "$@" \
+PATH=$your_path "$stanch" run --policy "$base/stanch.toml" -- "$program" "$@" \
     2>"$base/messages" || code=$?
 sort -u "$base/messages" | grep '^stanch: blocked' >&2 || true
 grep -v '^stanch: blocked' "$base/messages" >&2 || true

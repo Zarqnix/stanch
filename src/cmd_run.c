@@ -5,6 +5,7 @@
 #include "stanch/gitstate.h"
 #include "stanch/policy.h"
 #include "stanch/receipt.h"
+#include "stanch/tools.h"
 
 #include <signal.h>
 #include <stdio.h>
@@ -52,6 +53,60 @@ static bool load_policy(const st_cli *c, const char *home, st_policy *p, st_err 
         return false;
     }
     return st_policy_finish(p, err) && st_policy_resolve(p, home, err);
+}
+
+/* True if a run could write to `path`: this one, or an earlier one in another repository.
+ * No run has a workspace that contains the home directory. */
+static bool is_in_reach(const char *path, const char *ws, const char *home, const st_policy *p) {
+    bool found = strcmp(path, ws) != 0 && contains(ws, path);
+    for (size_t i = 0; i < p->write.n; i++)
+        found = found || (strcmp(path, p->write.v[i]) != 0 && contains(p->write.v[i], path));
+    char *dir = st_strdup(path);
+    for (char *end = strrchr(dir, '/'); !found && end && end != dir; end = strrchr(dir, '/')) {
+        *end = '\0';
+        if (contains(dir, home))
+            break;
+        found = st_tools_is_repository(dir);
+    }
+    free(dir);
+    return found;
+}
+
+/* A command could loosen the policy for the next run, if it can write to the file [R58].
+ * It cannot write to a stanch.toml, but it could move the folder of one away, and put
+ * another with a looser one in its place. Only the top of a workspace cannot be moved. */
+static bool policy_file_is_safe(const char *path, const char *ws, const char *home,
+                                const st_policy *p, st_err *err) {
+    char *real = realpath(path, NULL), *here = path[0] == '/' ? NULL : realpath(".", NULL);
+    char *full = here ? st_asprintf("%s/%s", here, path) : st_strdup(path);
+    char *link = st_foreign_link(full);
+    char *place = st_strdup(real ? real : "");
+    char *name = strrchr(place, '/');
+    bool ok = false;
+    if (name && strcmp(name, "/stanch.toml") == 0)
+        *name = '\0';
+    if (!real) {
+        st_err_set(err, "cannot find the policy file %.300s", path);
+    } else if (link) {
+        st_err_set(err,
+                   "the policy file %.200s is reached through the link %.200s, which a command "
+                   "could point elsewhere. Name the real file instead: %.200s",
+                   path, link, real);
+    } else if (st_strv_has(&p->write, real) || is_in_reach(place, ws, home, p)) {
+        st_err_set(err,
+                   "a command could change or replace the policy file %.200s for the next run. "
+                   "Name it stanch.toml and put it at the top of the repository, or keep it "
+                   "outside any repository",
+                   path);
+    } else {
+        ok = true;
+    }
+    free(place);
+    free(link);
+    free(full);
+    free(here);
+    free(real);
+    return ok;
 }
 
 /* --chain links only to a receipt that is itself valid. */
@@ -257,8 +312,9 @@ int st_cmd_run(const st_cli *c) {
     } else if (load_policy(c, home, &policy, &err) &&
                (!c->chain || check_previous(c->chain, &err))) {
         const bool have_git = st_git_find(".", &policy.write, &err);
-        if (have_git &&
-            (!st_git_inspect(".", &git, &err) || !(ws = find_workspace(&git, home, key_dir, &err))))
+        if (have_git && (!st_git_inspect(".", &git, &err) ||
+                         !(ws = find_workspace(&git, home, key_dir, &err)) ||
+                         (c->policy && !policy_file_is_safe(c->policy, ws, home, &policy, &err))))
             goto out;
         if (have_git && st_sandbox_probe(&err)) {
             const run_context x = {.cli = c,
