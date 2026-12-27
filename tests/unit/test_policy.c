@@ -239,8 +239,9 @@ static void test_links(void) {
         CHECK(strstr(got, refused[i].part) != NULL);
         free(got);
     }
-    const char *const of_the_system[] = {"/bin", "/etc", "/etc/../bin/.", "/nowhere/new"};
-    for (size_t i = 0; i < 4; i++) {
+    const char *const of_the_system[] = {"/bin", "/etc", "/bin/../bin/.", "/etc/../etc/.",
+                                         "/nowhere/new"};
+    for (size_t i = 0; i < sizeof of_the_system / sizeof *of_the_system; i++) {
         st_err err;
         char *want = st_resolve(of_the_system[i]);
         got = st_real_path(of_the_system[i], "path", &err);
