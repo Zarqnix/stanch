@@ -78,6 +78,7 @@ User secrets (`.env`, SSH, cloud and GPG credentials), files outside the workspa
 | T9 | Escape through a local service (Docker socket, SSH agent, D-Bus) | Sockets hidden on Linux, denied on macOS | Services listening on TCP when `--net=allow` is used |
 | T10 | Outlive the run | PID namespace on Linux; process tracking on macOS | macOS stragglers remain confined (section 6.1) |
 | T11 | Submit an unrelated valid receipt with malicious code | CI recomputes the diff hash **[D2]** | None if enabled; **wide open if not** |
+| T11a | Undo work that was merged after the check, or that the named base lacks | Compare with the newest commit of the base branch, and require branches to be up to date before merging | **Must be configured by the repository owner.** Stanch cannot know that the base has moved |
 | T12 | Replace a receipt with one signed by a new key | Pinned key IDs | Fully exposed if no key is pinned |
 | T13 | Edit the gate workflow in the same pull request | Repository ruleset or required workflow; CODEOWNERS on `.github/` | Must be configured by the repository owner |
 | T14 | Tamper with a Stanch release or its build | Pinned actions, no stored credentials, provenance, reproducible Linux builds (section 9) | A compromised maintainer account |
@@ -228,7 +229,10 @@ allow = ["api.anthropic.com"]
 pass = ["ANTHROPIC_API_KEY"]
 ```
 
-**A path must not go through a link,** except for links that belong to the system. A command of an earlier run could have replaced a folder on the way by a link to your home directory **[R53]**. Stanch names the real path to write instead.
+**A path must not go through a link,** except for links that belong to the system. A command of an earlier run could have replaced a folder on the way by a link to your home directory **[R53]**. Stanch names the real path to write instead. Two cases are inconvenient:
+
+- **Settings kept elsewhere, on Linux.** If `~/.tool` is a link to `~/dotfiles/tool`, a policy can allow the real folder, but `~/.tool` does not exist inside. The tool must be told where its settings are.
+- **Homebrew.** The links in its `opt` folder belong to you, so a policy must name the folder in `Cellar`, which changes with each version.
 
 **A command must not be able to change its own policy [R58].** Stanch refuses a policy file that a command could write to or replace, now or in a run in another repository. Inside a repository, only a `stanch.toml` at the top is accepted. Its name is write-protected, and the top folder cannot be moved from inside. Deeper down, a command could move the folder away and put one with another `stanch.toml` in its place. Outside any repository, every name is accepted, but not in a folder that the policy itself makes writable, and not through a link. Stanch cannot know which other folders without Git you have run commands in: do not keep policies there.
 
@@ -336,7 +340,7 @@ A prototype covered a modified file, a deletion, an untracked file with a space 
 - A new file that is ignored but later added with `git add -f` causes a mismatch.
 - `.stanch/` and `stanch_receipt.json` are outside the hash. So `verify --repo` requires every file that was added or changed there to be a valid receipt, signed by a trusted key if any is named **[R54]**. Otherwise code could be hidden there.
 - **Several common ancestors, or an incomplete history, are refused [R53].** After merges in both directions, a branch and its base can have more than one nearest common ancestor. What the branch changes then depends on which is asked about. Until `0.1.0-rc.4`, someone else's receipt could be reused there to undo work on the base.
-- **Nothing in the repository may keep Stanch waiting.** A pipe named `.gitignore` makes Git wait for ever. Stanch refuses such files, and gives every Git command a time limit: 15 minutes for hashing the files, 2 minutes for everything else.
+- **Nothing in the repository may keep Stanch waiting.** A pipe named `.gitignore` makes Git wait for ever. Before hashing, Stanch refuses such files, and links to them inside `.git`. For everything else, such as a linked folder that holds a pipe, every Git command has a time limit: 15 minutes for hashing the files, 2 minutes otherwise. When the limit passes, Stanch stops Git and fails. A helper that Git itself had started can stay behind, waiting.
 - **Git is itself an escape route.** Repository settings can make Git run programs. Stanch therefore runs its own post-run Git commands inside a sandbox with no network, with hooks and `fsmonitor` disabled. If `.git` or its protected files changed during the run, it does not run Git, and records `git_diff_sha256` as null.
 
 - **Which Git runs [R34].** A folder that a command can write to is often on `PATH`: a virtual environment in the project, or `node_modules/.bin` under `npm run`. Stanch therefore ignores every folder on `PATH` that is not in `/usr`, `/bin`, `/sbin` or `/opt`, that others than root can change (Homebrew's own `bin` folders are the exception), that is part of any repository, or that is inside the workspace or a path the policy makes writable. It starts Git by its full path, before the command runs, and passes only the remaining folders to it, so that a helper such as `git-lfs` comes from them too. With no such Git, Stanch refuses with exit 71. People who keep Git or `git-lfs` only in their home directory must install it in a system folder.
@@ -352,7 +356,7 @@ This recomputes the hash between `git_head_sha` and the pull request head. It al
 
 ### 5.5 Policy hash
 
-The hash covers the JCS form of the **effective** policy: built-in rules, file and command-line options combined. Paths are written as `$WORKSPACE` and `$HOME`, so the same policy has the same hash on every machine and usernames are not exposed. An organization can then compare the hash with an approved value.
+The hash covers the JCS form of the **effective** policy: built-in rules, file and command-line options combined. Paths are written as `$WORKSPACE` and `$HOME`, so usernames are not exposed, and the same policy has the same hash on every machine. The exception is a path through a link of the system, such as `/lib`: it counts as the folder that the link leads to, which can differ between systems. An organization can then compare the hash with an approved value.
 
 ### 5.6 Chaining
 
@@ -716,6 +720,7 @@ The action has a repository of its own: [Zarqnix/stanch-action](https://github.c
 - A composite action. `install.sh` downloads the release pinned in `release.txt` and checks its SHA-256 **before** unpacking or running it. `verify.sh` runs `stanch verify` and writes the job summary.
 - A key must be pinned: with no `allowed-key-ids`, the action fails.
 - Receipt values come from an untrusted pull request. They reach the scripts as data, never as part of a command, and are escaped before display.
+- **It compares with the newest commit of the base branch,** not with the one in the event that started the workflow, which can be older (T11a). The example runs only for pull requests to `main`, and again when one is retargeted.
 - The example uses `on: pull_request`, `permissions: contents: read`, full Git history, and the pull request's head commit instead of GitHub's temporary merge commit.
 - **The receipt travels in the pull request** as a committed `stanch_receipt.json`, which is why the diff hash excludes it.
 - Its tests cover a valid receipt, a tampered one, a missing one, an unpinned key, a key that is not allowed, a wrong download hash, a change after the run, and markup or shell text in receipt fields. They run in the action's own CI, against a Stanch built from a fixed commit of this repository. Another test confirms that the action fails while it pins no release.
@@ -726,7 +731,7 @@ The action has a repository of its own: [Zarqnix/stanch-action](https://github.c
 
 ### 9.8 Limits to document
 
-- A pull request can edit its own workflow file. The gate needs a repository ruleset to be meaningful (T13).
+- A pull request can edit its own workflow file. The gate needs a repository ruleset to be meaningful (T13), which must also require branches to be up to date (T11a).
 - Provenance shows where a binary was built. It does not show that the source is free of flaws.
 - Attestations for a public repository are recorded in a public transparency log.
 - Apple notarization requires a paid developer membership, so it is not planned. Homebrew is the intended macOS install route.

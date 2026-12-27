@@ -78,18 +78,20 @@ rm -rf "$HOME/.git"
 printf '[filesystem]\nwrite = ["~/.start"]\n' >"$HOME/.start/policy.toml"
 expect 64 "$top" "$STANCH" run --policy "$HOME/.start/policy.toml" -- true
 ln -s "$HOME/.start" linked
-expect 64 "reached through the link" "$STANCH" run --policy linked/stanch.toml -- true
+expect 64 "goes through the link" "$STANCH" run --policy linked/stanch.toml -- true
 "$STANCH" run --policy stanch.toml -- /bin/sh -c 'echo "[network]" >stanch.toml; rm -f stanch.toml; mv tools/stanch.toml stanch.toml; mv stanch.toml away' >"$T/out" 2>&1
 grep -q 'mode = "none"' stanch.toml || die "a command changed the policy"
 
 # --- Files for which Git would wait for ever [R53] ---
 new_repo "$HOME/work/pipes"
 cd "$HOME/work/pipes" || exit 1
-for name in .gitignore sub/.gitignore .gitattributes .git/objects/info/alternates; do
+for name in .gitignore sub/.gitignore .gitattributes .git/objects/info/alternates .git/packed-refs; do
     expect 70 "is not an ordinary file" within 25 "$STANCH" run -- /bin/sh -c 'mkdir -p "$(dirname "$1")" && rm -f "$1" && mkfifo "$1"' - "$name"
     [ ! -e stanch_receipt.json ] || die "a receipt was written although the code could not be read"
     rm -f "$name"
 done
+expect 70 "is not an ordinary file" within 25 "$STANCH" run -- /bin/sh -c 'mkfifo pipe && ln -s ../pipe .git/packed-refs'
+rm -f .git/packed-refs pipe
 expect 0 "receipt written" within 25 "$STANCH" run -- mkfifo pipe # Git ignores this one
 # A pipe that Git reads first, before any command runs, must not block the next run for ever.
 rm -f pipe stanch_receipt.json

@@ -77,35 +77,24 @@ static bool is_in_reach(const char *path, const char *ws, const char *home, cons
  * another with a looser one in its place. Only the top of a workspace cannot be moved. */
 static bool policy_file_is_safe(const char *path, const char *ws, const char *home,
                                 const st_policy *p, st_err *err) {
-    char *real = realpath(path, NULL), *here = path[0] == '/' ? NULL : realpath(".", NULL);
+    char *here = path[0] == '/' ? NULL : realpath(".", NULL);
     char *full = here ? st_asprintf("%s/%s", here, path) : st_strdup(path);
-    char *link = st_foreign_link(full);
-    char *place = st_strdup(real ? real : "");
-    char *name = strrchr(place, '/');
-    bool ok = false;
+    char *real = st_real_path(full, "the policy file", err);
+    char *place = st_strdup(real ? real : ""), *name = strrchr(place, '/');
     if (name && strcmp(name, "/stanch.toml") == 0)
         *name = '\0';
-    if (!real) {
-        st_err_set(err, "cannot find the policy file %.300s", path);
-    } else if (link) {
-        st_err_set(err,
-                   "the policy file %.200s is reached through the link %.200s, which a command "
-                   "could point elsewhere. Name the real file instead: %.200s",
-                   path, link, real);
-    } else if (st_strv_has(&p->write, real) || is_in_reach(place, ws, home, p)) {
+    const bool in_reach = real && (st_strv_has(&p->write, real) || is_in_reach(place, ws, home, p));
+    if (in_reach)
         st_err_set(err,
                    "a command could change or replace the policy file %.200s for the next run. "
                    "Name it stanch.toml and put it at the top of the repository, or keep it "
                    "outside any repository",
                    path);
-    } else {
-        ok = true;
-    }
+    const bool ok = real && !in_reach;
     free(place);
-    free(link);
+    free(real);
     free(full);
     free(here);
-    free(real);
     return ok;
 }
 

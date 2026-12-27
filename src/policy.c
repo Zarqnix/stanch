@@ -5,6 +5,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <sys/stat.h>
+#include <unistd.h>
 
 /* Built-in rules (DESIGN.md section 6.0). They are part of the policy hash, so
  * a Stanch version that changes them produces a different hash. */
@@ -331,45 +332,85 @@ bool st_policy_finish(st_policy *p, st_err *err) {
     return true;
 }
 
-char *st_foreign_link(const char *path) {
-    char *p = st_strdup(path);
-    for (char *end = p + 1;; end++) {
-        end += strcspn(end, "/");
-        const char c = *end;
+/* A link that nobody but root can have put there. As root, there is no telling. */
+static bool is_system_link(const char *link, const char *folder) {
+    struct stat a, b;
+    return geteuid() != 0 && lstat(link, &a) == 0 && a.st_uid == 0 &&
+           lstat(folder[0] ? folder : "/", &b) == 0 && b.st_uid == 0;
+}
+
+char *st_real_path(const char *path, const char *what, st_err *err) {
+    st_buf at = {0}; /* the way so far, without links */
+    char *rest = st_strdup(path), target[4096];
+    int links = 0;
+    bool ok = true;
+    st_buf_str(&at, "");
+    /* Each part is looked at once. Between two looks, a command could replace it. */
+    for (size_t i = strspn(rest, "/"); ok && rest[i]; i += strspn(rest + i, "/")) {
+        const size_t n = strcspn(rest + i, "/"), before = at.len;
+        const char *part = rest + i;
+        i += n;
+        if (n == 1 && part[0] == '.')
+            continue;
+        if (n == 2 && part[0] == '.' && part[1] == '.') {
+            const char *slash = strrchr(at.p, '/');
+            at.len = slash ? (size_t)(slash - at.p) : 0;
+            at.p[at.len] = '\0';
+            continue;
+        }
+        st_buf_ch(&at, '/');
+        st_buf_add(&at, part, n);
         struct stat sb;
-        *end = '\0';
-        if (lstat(p, &sb) == 0 && S_ISLNK(sb.st_mode) && sb.st_uid != 0)
-            return p;
-        *end = c;
-        if (!c)
+        if (lstat(at.p, &sb) != 0 || !S_ISLNK(sb.st_mode))
+            continue;
+        char *folder = st_strndup(at.p, before);
+        const ssize_t len = ++links <= 40 && is_system_link(at.p, folder)
+                                ? readlink(at.p, target, sizeof target - 1)
+                                : -1;
+        free(folder);
+        ok = len > 0;
+        if (!ok)
             break;
+        target[len] = '\0';
+        char *next = st_asprintf("%s%s", target, rest + i);
+        free(rest);
+        rest = next;
+        i = 0;
+        at.len = target[0] == '/' ? 0 : before;
+        at.p[at.len] = '\0';
     }
-    free(p);
+    /* On macOS, the same file can be written in several ways, such as in capitals. */
+    char *real = st_resolve(ok ? at.p : path);
+    if (!ok)
+        st_err_set(err,
+                   "%s \"%.200s\" goes through the link %.200s, which a command could point "
+                   "elsewhere. Write the real path instead: %.200s",
+                   what, path, at.p, real);
+    else if (strcmp(real, at.p) != 0)
+        st_err_set(err, "%s \"%.200s\" must be written as %.200s", what, path, real);
+    ok = ok && strcmp(real, at.p) == 0;
+    free(real);
+    free(rest);
+    if (ok)
+        return at.p;
+    st_buf_free(&at);
     return NULL;
 }
 
 static bool resolve_paths(st_strv *paths, st_strv *links, const char *home, st_err *err) {
     for (size_t i = 0; i < paths->n; i++) {
         const char *path = paths->v[i];
-        char *link = st_foreign_link(path), *real = st_resolve(path);
-        bool ok = !link;
-        if (link)
-            st_err_set(err,
-                       "policy path \"%.200s\" goes through the link %.200s, which a command could "
-                       "point elsewhere. Write the real path instead: %.200s",
-                       path, link, real);
-        ok = ok && is_narrow(real, path, home, err);
-        if (ok && strcmp(real, path) != 0) {
+        char *real = st_real_path(path, "policy path", err);
+        if (!real || !is_narrow(real, path, home, err)) {
+            free(real);
+            return false;
+        }
+        if (strcmp(real, path) != 0) {
             st_strv_add(links, path);
             st_strv_add(links, real);
-            free(paths->v[i]);
-            paths->v[i] = real;
-            real = NULL;
         }
-        free(link);
-        free(real);
-        if (!ok)
-            return false;
+        free(paths->v[i]);
+        paths->v[i] = real;
     }
     st_strv_sort_unique(paths);
     return true;

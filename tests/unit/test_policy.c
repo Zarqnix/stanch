@@ -239,6 +239,15 @@ static void test_links(void) {
         CHECK(strstr(got, refused[i].part) != NULL);
         free(got);
     }
+    const char *const of_the_system[] = {"/bin", "/etc", "/etc/../bin/.", "/nowhere/new"};
+    for (size_t i = 0; i < 4; i++) {
+        st_err err;
+        char *want = st_resolve(of_the_system[i]);
+        got = st_real_path(of_the_system[i], "path", &err);
+        CHECK_STR(got, want);
+        free(got);
+        free(want);
+    }
     CHECK(unlink(link) == 0 && unlink(to_home) == 0 && rmdir(real) == 0 && rmdir(home) == 0 &&
           rmdir(dir) == 0);
     free(dir);

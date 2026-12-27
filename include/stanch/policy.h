@@ -39,8 +39,9 @@ bool st_policy_finish(st_policy *p, st_err *err);
  * Refuses links, unless they belong to the system: whoever can change a folder on the
  * way, such as the command of an earlier run, could lead the path anywhere. */
 bool st_policy_resolve(st_policy *p, const char *home, st_err *err);
-/* The first link on the way to `path` that does not belong to the system, or NULL. */
-char *st_foreign_link(const char *path);
+/* Resolves the links of the system in an absolute path. Refuses any other link, because a
+ * command could have made it. `what` names the path in messages. */
+char *st_real_path(const char *path, const char *what, st_err *err);
 /* True if the command may see this environment variable. */
 bool st_policy_env_allowed(const st_policy *p, const char *name);
 /* SHA-256 of the canonical policy, independent of machine and user name. */

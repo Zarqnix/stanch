@@ -104,13 +104,26 @@ stanch verify stanch_receipt.json --allowed-key-id <id> --repo . --base origin/m
 | Option | What it adds |
 |---|---|
 | `--allowed-key-id` | The receipt was signed by a key you trust. Can be repeated |
-| `--repo` | The code is exactly what Stanch saw when the run ended. `.stanch/` holds nothing but receipts |
+| `--repo` | The code is exactly what Stanch saw when the run ended. Only receipts were added to `.stanch/` since the commit that the run started from, or since the base if you name one |
 | `--base` | Everything that the branch changes, compared with the base, is covered by receipts. Commits in between are not checked one by one |
 | `--chain-root` | The chain is intact back to a receipt you name |
 
 **Use all of the first three in a merge gate,** with full commit IDs and a complete clone. Without them, `VALID` means only that the file has not changed since someone signed it.
 
 **`VALID` does not mean that the command succeeded,** or that the code is good. It says where the code came from. The line `outcome` tells whether the command failed. The command, the network mode and the policy are shown as well, but do not decide.
+
+**The answer holds only for the base you name.** When the base branch moves, check again with its newest commit. On GitHub, turn on "Require branches to be up to date before merging" for this check. Otherwise a pull request can undo work that was merged in the meantime, although its receipt is valid and its diff does not show it.
+
+After you bring a branch up to date, its old receipt no longer fits. Record a new run:
+
+```sh
+git merge origin/main
+git reset --soft origin/main
+stanch run -- <command>        # such as your tests
+git add -A && git commit
+```
+
+If Git reports a conflict in `stanch_receipt.json`, keep either version: the new run replaces it.
 
 If the base and the branch have several nearest common ancestors, after merges in both directions, the answer is `INVALID`: it is then not clear what the branch changes.
 

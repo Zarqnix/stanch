@@ -508,10 +508,14 @@ static bool hash_with_temp(const char *repo, const char *head, const char *tmp, 
 static char *special;
 static int find_special(const char *path, const struct stat *sb, int type, struct FTW *ftw) {
     static const char *const read_by_git[] = {".gitignore", ".gitattributes", ".gitmodules"};
-    /* Not sockets: opening one fails at once, and Git itself can have one in .git. */
-    if (type != FTW_F || !(S_ISFIFO(sb->st_mode) || S_ISCHR(sb->st_mode) || S_ISBLK(sb->st_mode)))
-        return 0;
     bool matters = strstr(path, "/.git/") != NULL;
+    struct stat target;
+    /* Git follows links inside .git, but not links with one of these names elsewhere. */
+    if (type == FTW_SL && matters && stat(path, &target) == 0)
+        sb = &target;
+    /* Not sockets: opening one fails at once, and Git itself can have one in .git. */
+    if (!S_ISFIFO(sb->st_mode) && !S_ISCHR(sb->st_mode) && !S_ISBLK(sb->st_mode))
+        return 0;
     for (size_t i = 0; i < sizeof read_by_git / sizeof *read_by_git; i++)
         matters = matters || strcasecmp(path + ftw->base, read_by_git[i]) == 0;
     if (matters)
@@ -589,8 +593,8 @@ char *st_git_merge_base(const char *repo, const char *a, const char *b, bool *am
     if (id && strchr(id, '\n')) {
         *ambiguous = true;
         st_err_set(err, "the base and head commits have several common ancestors, so it is not "
-                        "clear what changed. Bring the branch up to date, for example with a "
-                        "rebase, and run again");
+                        "clear what changed. Merge the base into the branch, run \"git reset "
+                        "--soft\" with the base, make a new run, and commit the result");
     } else {
         st_err_set(err, "the base and head commits have no common ancestor in this clone");
     }

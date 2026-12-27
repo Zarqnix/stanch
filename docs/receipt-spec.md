@@ -1,6 +1,6 @@
 # Stanch receipt specification, version 1
 
-This document is enough to write a verifier in any language. [`tests/interop/receipt.py`](../tests/interop/receipt.py) is a second implementation in about 40 lines of Python, and the project's tests check that it and Stanch agree.
+This document is enough to write a verifier in any language. [`tests/interop/receipt.py`](../tests/interop/receipt.py) is a second implementation in Python, and the project's tests check that it and Stanch agree.
 
 ## File format
 

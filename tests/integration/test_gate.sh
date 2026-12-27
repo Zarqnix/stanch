@@ -45,6 +45,36 @@ evil=$(git -C "$W" commit-tree "$honest^{tree}" -p "$fix" -p "$start" -m "harmle
 [ "$(git -C "$W" merge-base --all "$evil" "$main" | wc -l | tr -d ' ')" = 2 ] || die "the attack was not set up"
 git -C "$W" checkout -q "$honest"
 expect 1 "several common ancestors" gate "$W" "$main" "$evil"
+# What the message advises must work.
+git -C "$W" checkout -q -B advised "$honest"
+git -C "$W" merge -q -m "bring up to date" main
+git -C "$W" reset -q --soft main
+receipt "$W" >/dev/null
+commit "$W" "the same work, up to date"
+expect 0 "VALID" gate "$W" "$main" HEAD
+[ "$(cat "$W/security.txt")" = fixed ] || die "the advice undid work on main"
+# The same if main has a receipt of its own, so that the two receipts conflict.
+git -C "$W" checkout -q -b other main
+echo other >"$W/other.txt"
+receipt "$W" >/dev/null
+commit "$W" "other work with a receipt"
+git -C "$W" checkout -q advised
+git -C "$W" merge -q other >"$T/out" 2>&1 && die "the receipts did not conflict"
+[ "$(git -C "$W" diff --name-only --diff-filter=U)" = "$R" ] || die "more than the receipt conflicts"
+git -C "$W" checkout -q --ours "$R"
+commit "$W" "bring up to date"
+git -C "$W" reset -q --soft other
+receipt "$W" >/dev/null
+commit "$W" "the same work, up to date again"
+expect 0 "VALID" gate "$W" other HEAD
+
+# --- The answer holds only for the base that was asked about ---
+# This branch undoes the fix. It passes against a base without the fix, so a gate must
+# compare with the newest commit of the base branch.
+stale=$(git -C "$W" commit-tree "$honest^{tree}" -p "$main" -m "harmless title")
+git -C "$W" checkout -q "$stale"
+expect 0 "VALID" gate "$W" "$start" "$stale"
+expect 1 "not covered by any receipt" gate "$W" "$main" "$stale"
 unset GIT_AUTHOR_DATE GIT_COMMITTER_DATE
 
 # --- Incomplete histories, in which Git can miss an ancestor ---
