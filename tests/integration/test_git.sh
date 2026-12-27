@@ -44,7 +44,7 @@ expect 2 "was not found" "$STANCH" verify "$T/ci/$R" --repo "$T/ci" --base nope
 expect 2 "was not found" "$STANCH" verify "$T/ci/$R" --repo "$T/ci" --head --all
 expect 2 "not a Git work tree" "$STANCH" verify "$T/ci/$R" --repo "$HOME"
 git clone -q --depth 1 "file://$W" "$T/shallow"
-expect 2 "was not found" "$STANCH" verify "$T/shallow/$R" --repo "$T/shallow"
+expect 2 "shallow clone" "$STANCH" verify "$T/shallow/$R" --repo "$T/shallow"
 
 # --- Attacks on the gate ---
 git clone -q "$T/ci" "$T/evil"
@@ -68,6 +68,7 @@ for p in .stanch/run.sh .stanch/receipts/x.json .stanch/receipts/sub/a.json .sta
     expect 1 "is not a receipt" "$STANCH" verify "$T/hide/$R" --repo "$T/hide"
 done
 hide .stanch/mcp/ok.json
+cp "$T/ci/$R" "$T/hide/.stanch/mcp/ok.json"
 commit "$T/hide" "plain receipt file"
 expect 0 "VALID" "$STANCH" verify "$T/hide/$R" --repo "$T/hide"
 chmod +x "$T/hide/.stanch/mcp/ok.json"

@@ -13,7 +13,7 @@
 #define ST_PRINTF(a, b)
 #endif
 
-#define ST_VERSION "0.1.0"
+#define ST_VERSION "0.1.0-rc.4"
 
 /* Process exit codes (DESIGN.md section 4.1). */
 enum {
@@ -74,6 +74,8 @@ void st_utf8_encode(st_buf *b, uint32_t cp);
 void st_hex(const uint8_t *in, size_t n, char *out);
 /* True only for exactly n lowercase hexadecimal digits. */
 bool st_is_hex(const char *s, size_t n);
+/* Resolves links in the longest part of the path that exists. */
+char *st_resolve(const char *path);
 
 char *st_base64_encode(const uint8_t *in, size_t n);
 /* Strict: requires padding, no whitespace, and zero unused bits. */

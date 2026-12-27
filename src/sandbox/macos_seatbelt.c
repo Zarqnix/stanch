@@ -235,27 +235,6 @@ static int mark(int argc, char **argv) {
 
 /* ---- Launching ---- */
 
-/* Resolves links in the longest part of the path that exists. */
-static char *resolve(const char *path) {
-    char *real = realpath(path, NULL);
-    if (real)
-        return real;
-    const char *slash = strrchr(path, '/');
-    if (!slash || slash == path)
-        return st_strdup(path);
-    char *parent = st_strndup(path, (size_t)(slash - path));
-    char *up = resolve(parent);
-    real = st_asprintf("%s%s", strcmp(up, "/") == 0 ? "" : up, slash);
-    free(parent);
-    free(up);
-    return real;
-}
-
-static void resolve_all(const st_strv *in, st_strv *out) {
-    for (size_t i = 0; i < in->n; i++)
-        st_strv_take(out, resolve(in->v[i]));
-}
-
 static void sandbox_argv(st_strv *argv, const st_buf *rules, const st_strv *params) {
     st_strv_add(argv, SANDBOX_EXEC);
     for (size_t i = 0; i < params->n; i++)
@@ -389,7 +368,7 @@ static bool step(st_supervisor *sup, watch *w, int timeout_ms) {
 bool st_sandbox_run(const st_sandbox_spec *spec, st_sandbox_result *out, st_err *err) {
     *out = (st_sandbox_result){.refusal_count = -1, .refusal_count_min = -1};
     private_dirs d = {0};
-    st_strv read = {0}, write_ = {0}, streams = {0}, params = {0}, argv = {0}, env = {0};
+    st_strv streams = {0}, params = {0}, argv = {0}, env = {0};
     st_buf rules = {0};
     watch w = {.status_fd = -1};
     int st[2] = {-1, -1}, go[2] = {-1, -1};
@@ -399,7 +378,7 @@ bool st_sandbox_run(const st_sandbox_spec *spec, st_sandbox_result *out, st_err 
     const bool proxied = spec->policy->net == ST_NET_ALLOWLIST;
     st_proxy proxy = {.pid = -1, .report = -1};
     int proxy_port = 0, listener = -1;
-    char *key_dir = resolve(spec->key_dir), *self = st_self_path();
+    char *key_dir = st_resolve(spec->key_dir), *self = st_self_path();
     const time_t began = time(NULL);
 
     if (!self) {
@@ -412,8 +391,6 @@ bool st_sandbox_run(const st_sandbox_spec *spec, st_sandbox_result *out, st_err 
         st_err_set(err, "cannot open a port for the proxy: %s", strerror(errno));
         goto out;
     }
-    resolve_all(&spec->policy->read, &read);
-    resolve_all(&spec->policy->write, &write_);
     for (int fd = 0; fd < 3; fd++) {
         char path[PATH_MAX];
         struct stat sb;
@@ -424,8 +401,10 @@ bool st_sandbox_run(const st_sandbox_spec *spec, st_sandbox_result *out, st_err 
     for (int fd = 0; fd < 3 && !tty; fd++)
         tty = isatty(fd) ? ttyname(fd) : NULL;
     const st_profile_spec p = {.policy = spec->policy,
-                               .read = &read,
-                               .write = &write_,
+                               /* Real paths already. They are not resolved again here:
+                                * the rules must name what was checked. */
+                               .read = &spec->policy->read,
+                               .write = &spec->policy->write,
                                .tag = d.tag,
                                .workspace = spec->workspace,
                                .git_dir = spec->git_dir,
@@ -556,8 +535,6 @@ out:
     st_strv_free(&env);
     st_strv_free(&argv);
     st_strv_free(&params);
-    st_strv_free(&read);
-    st_strv_free(&write_);
     st_strv_free(&streams);
     dirs_free(&d);
     free(key_dir);
@@ -571,7 +548,8 @@ bool st_sandbox_for_git(const char *common_dir, const char *tmp, const char *key
         return false;
     st_buf rules = {0};
     st_strv params = {0};
-    char *keys = resolve(key_dir), *real_tmp = resolve(tmp), *real_dir = resolve(common_dir);
+    char *keys = st_resolve(key_dir), *real_tmp = st_resolve(tmp),
+         *real_dir = st_resolve(common_dir);
     st_profile_git("stanch-git", real_dir, real_tmp, keys, &rules, &params);
     sandbox_argv(prefix, &rules, &params);
     free(keys);

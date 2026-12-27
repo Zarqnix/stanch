@@ -226,23 +226,21 @@ static void add_system(st_strv *read, st_strv *links) {
     }
 }
 
-/* Adds the paths of a policy. A path that is a link keeps working as one. */
-static bool add_allowed(const st_strv *from, st_strv *to, st_strv *links, st_err *err) {
+/* Adds the paths of a policy. They were resolved before. If one leads elsewhere now,
+ * something is changing it at this moment. */
+static bool add_allowed(const st_strv *from, st_strv *to, st_err *err) {
     for (size_t i = 0; i < from->n; i++) {
         char *real = realpath(from->v[i], NULL);
-        if (!real || strcmp(real, "/") == 0) {
+        const bool same = real && strcmp(real, from->v[i]) == 0;
+        if (!same)
             st_err_set(err,
-                       real ? "the policy allows the whole file system (%.300s)"
+                       real ? "the policy allows %.300s, which is being changed"
                             : "the policy allows %.300s, which does not exist",
                        from->v[i]);
-            free(real);
+        free(real);
+        if (!same)
             return false;
-        }
-        if (strcmp(real, from->v[i]) != 0) {
-            st_strv_add(links, from->v[i]);
-            st_strv_add(links, real);
-        }
-        st_strv_take(to, real);
+        st_strv_add(to, from->v[i]);
     }
     return true;
 }
@@ -286,9 +284,11 @@ static bool make_plan(session *s, const st_sandbox_spec *spec, st_err *err) {
     if (spec->git_dir)
         st_strv_add(&p->read, spec->git_dir);
     add_system(&p->read, &p->links);
-    if (!add_allowed(&policy->read, &p->read, &p->links, err) ||
-        !add_allowed(&policy->write, &p->write, &p->links, err))
+    if (!add_allowed(&policy->read, &p->read, err) || !add_allowed(&policy->write, &p->write, err))
         return false;
+    /* A path that goes through a link of the system keeps working as one. */
+    for (size_t i = 0; i < policy->links.n; i++)
+        st_strv_add(&p->links, policy->links.v[i]);
     /* Name servers are often described outside /etc. */
     char *resolver = policy->net == ST_NET_NONE ? NULL : realpath("/etc/resolv.conf", NULL);
     if (resolver)

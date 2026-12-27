@@ -86,7 +86,8 @@ static void *answer(void *arg) {
         /* Count first, answer second. The caller goes on as soon as it has its
          * answer, and may be the last process: the total is read right after it
          * ends, and must already include this call. */
-        struct seccomp_notif_resp a = {.id = q.id, .error = -EPERM};
+        struct seccomp_notif_resp a = {.id = q.id,
+                                       .error = st_seccomp_is_foreign(&q.data) ? -ENOSYS : -EPERM};
         atomic_fetch_add(&c->blocked, 1);
         (void)ioctl(c->listener, SECCOMP_IOCTL_NOTIF_SEND, &a); /* fails if it was killed */
     }

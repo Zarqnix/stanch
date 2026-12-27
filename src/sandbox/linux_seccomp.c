@@ -89,7 +89,8 @@ static const int traced[] = {
     SYS_linkat,    SYS_symlinkat,     SYS_mknodat,      SYS_truncate,  SYS_ftruncate,
     SYS_fchmodat,  NR_FCHMODAT2,      SYS_fchownat,     SYS_utimensat, SYS_setxattr,
     SYS_lsetxattr, SYS_removexattr,   SYS_lremovexattr, SYS_chdir,     SYS_execve,
-    SYS_execveat,  SYS_connect,       SYS_bind};
+    SYS_execveat,  SYS_connect,       SYS_bind,         SYS_fchmod,    SYS_fchown,
+    SYS_fsetxattr, SYS_fremovexattr,  SYS_sendmsg,      SYS_sendmmsg,  SYS_inotify_add_watch};
 
 #define NEW_NAMESPACE 0x7E020080U /* every CLONE_NEW... flag */
 #define UNTRACED 0x00800000U      /* CLONE_UNTRACED */
@@ -124,15 +125,25 @@ static void when_call(program *p, int number, uint32_t action) {
     result(p, action);
 }
 
-static void begin(program *p) {
+/* 32-bit programs use other numbers, so they would get past every rule. So would the
+ * x32 numbers. */
+bool st_seccomp_is_foreign(const struct seccomp_data *d) {
+#ifdef __x86_64__
+    if (d->nr >= 0x40000000 || d->nr < 0)
+        return true;
+#endif
+    return d->arch != ARCH;
+}
+
+/* The same in a filter. `foreign`: what to do with such calls. */
+static void begin(program *p, uint32_t foreign) {
     load(p, offsetof(struct seccomp_data, arch));
-    /* 32-bit programs use other numbers, so they would get past every rule. */
     add(p, BPF_JMP | BPF_JEQ | BPF_K, 1, 0, ARCH);
-    result(p, SECCOMP_RET_ERRNO | ENOSYS);
+    result(p, foreign);
     load_number(p);
-#ifdef __x86_64__ /* so would the x32 numbers */
+#ifdef __x86_64__
     add(p, BPF_JMP | BPF_JGE | BPF_K, 0, 1, 0x40000000);
-    result(p, SECCOMP_RET_ERRNO | ENOSYS);
+    result(p, foreign);
 #endif
 }
 
@@ -154,7 +165,7 @@ int st_seccomp_block(st_block_mode mode, st_step *step) {
     const bool counted = mode == ST_BLOCK_COUNTED;
     const uint32_t refuse = counted ? SECCOMP_RET_USER_NOTIF : (SECCOMP_RET_ERRNO | EPERM);
     program p = {.n = 0};
-    begin(&p);
+    begin(&p, counted ? SECCOMP_RET_USER_NOTIF : (SECCOMP_RET_ERRNO | ENOSYS));
     /* Its flags are in memory, where no filter can see them. Programs fall back to
      * clone when it is missing. */
     when_call(&p, NR_CLONE3, SECCOMP_RET_ERRNO | ENOSYS);
@@ -198,7 +209,7 @@ int st_seccomp_block(st_block_mode mode, st_step *step) {
 
 bool st_seccomp_trace(st_step *step) {
     program p = {.n = 0};
-    begin(&p);
+    begin(&p, SECCOMP_RET_ALLOW); /* the other filter refuses and counts them */
     for (size_t i = 0; i < N(traced); i++)
         when_call(&p, traced[i], SECCOMP_RET_TRACE);
     /* sendto connects only if it is given an address. */

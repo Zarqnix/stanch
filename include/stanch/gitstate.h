@@ -48,12 +48,19 @@ void st_git_identity(const char *dir, st_buf *config);
 
 /* Resolves a user-supplied revision to a full commit ID. */
 char *st_git_resolve_commit(const char *repo, const char *rev, st_err *err);
-char *st_git_merge_base(const char *repo, const char *a, const char *b, st_err *err);
+/* The nearest common ancestor. NULL if there is none, or if there are several:
+ * `ambiguous` tells which. */
+char *st_git_merge_base(const char *repo, const char *a, const char *b, bool *ambiguous,
+                        st_err *err);
+/* False for a shallow clone, in which Git can give wrong answers about history. */
+bool st_git_is_complete(const char *repo, st_err *err);
 /* 1: yes, 0: no, -1: error. */
 int st_git_is_ancestor(const char *repo, const char *old, const char *new_, st_err *err);
 /* The receipt paths are left out of the hash, so they may hold nothing but
- * receipts. Fails if `to` changes them in any other way. */
-bool st_git_check_excluded(const char *repo, const char *from, const char *to, bool *clean,
-                           st_err *err);
+ * receipts. `clean` is false if `to` adds or changes anything else there, or a file
+ * that `accept` turns down. */
+typedef bool (*st_accept)(void *ctx, const char *path, const st_buf *content, st_err *why);
+bool st_git_check_excluded(const char *repo, const char *from, const char *to, st_accept accept,
+                           void *ctx, bool *clean, st_err *err);
 
 #endif

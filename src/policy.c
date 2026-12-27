@@ -4,6 +4,7 @@
 
 #include <stdlib.h>
 #include <string.h>
+#include <sys/stat.h>
 
 /* Built-in rules (DESIGN.md section 6.0). They are part of the policy hash, so
  * a Stanch version that changes them produces a different hash. */
@@ -44,6 +45,7 @@ void st_policy_init(st_policy *p, bool workspace_writable) {
 void st_policy_free(st_policy *p) {
     st_strv_free(&p->read);
     st_strv_free(&p->write);
+    st_strv_free(&p->links);
     st_strv_free(&p->env_templates);
     st_strv_free(&p->net_allow);
     st_strv_free(&p->env_pass);
@@ -53,6 +55,26 @@ void st_policy_free(st_policy *p) {
 static bool within(const char *path, const char *dir) {
     size_t n = strlen(dir);
     return strncmp(path, dir, n) == 0 && (path[n] == '\0' || path[n] == '/');
+}
+
+/* False if the path would open the home directory or something secret in it. `shown` is
+ * how the user wrote it. */
+static bool is_narrow(const char *path, const char *shown, const char *home, st_err *err) {
+    if (path[0] == '\0' || strcmp(path, "/") == 0 || strcmp(path, home) == 0) {
+        st_err_set(err, "policy path \"%.200s\" is too broad", shown);
+        return false;
+    }
+    for (size_t i = 0; unreadable_home[i]; i++) {
+        char *secret = st_asprintf("%s/%s", home, unreadable_home[i]);
+        const bool exposed = within(path, secret) || within(secret, path);
+        free(secret);
+        if (exposed) {
+            st_err_set(err, "policy path \"%.200s\" would expose the protected path ~/%s", shown,
+                       unreadable_home[i]);
+            return false;
+        }
+    }
+    return true;
 }
 
 /* Expands "~/", then rejects anything that is not a plain absolute path. */
@@ -88,19 +110,7 @@ static char *normalize_path(const char *in, const char *home, st_err *err) {
         p += n;
     }
     free(full);
-    if (ok && (out.len == 0 || strcmp(out.p, home) == 0)) {
-        st_err_set(err, "policy path \"%.200s\" is too broad", in);
-        ok = false;
-    }
-    for (size_t i = 0; ok && unreadable_home[i]; i++) {
-        char *secret = st_asprintf("%s/%s", home, unreadable_home[i]);
-        if (within(out.p, secret) || within(secret, out.p)) {
-            st_err_set(err, "policy path \"%.200s\" would expose the protected path ~/%s", in,
-                       unreadable_home[i]);
-            ok = false;
-        }
-        free(secret);
-    }
+    ok = ok && is_narrow(out.p, in, home, err);
     if (!ok) {
         st_buf_free(&out);
         return NULL;
@@ -319,6 +329,56 @@ bool st_policy_finish(st_policy *p, st_err *err) {
     st_strv_sort_unique(&p->net_allow);
     st_strv_sort_unique(&p->env_pass);
     return true;
+}
+
+/* The first link on the way to `path` that does not belong to the system, or NULL. */
+static char *foreign_link(const char *path) {
+    char *p = st_strdup(path);
+    for (char *end = p + 1;; end++) {
+        end += strcspn(end, "/");
+        const char c = *end;
+        struct stat sb;
+        *end = '\0';
+        if (lstat(p, &sb) == 0 && S_ISLNK(sb.st_mode) && sb.st_uid != 0)
+            return p;
+        *end = c;
+        if (!c)
+            break;
+    }
+    free(p);
+    return NULL;
+}
+
+static bool resolve_paths(st_strv *paths, st_strv *links, const char *home, st_err *err) {
+    for (size_t i = 0; i < paths->n; i++) {
+        const char *path = paths->v[i];
+        char *link = foreign_link(path), *real = st_resolve(path);
+        bool ok = !link;
+        if (link)
+            st_err_set(err,
+                       "policy path \"%.200s\" goes through the link %.200s, which a command could "
+                       "point elsewhere. Write the real path instead: %.200s",
+                       path, link, real);
+        ok = ok && is_narrow(real, path, home, err);
+        if (ok && strcmp(real, path) != 0) {
+            st_strv_add(links, path);
+            st_strv_add(links, real);
+            free(paths->v[i]);
+            paths->v[i] = real;
+            real = NULL;
+        }
+        free(link);
+        free(real);
+        if (!ok)
+            return false;
+    }
+    st_strv_sort_unique(paths);
+    return true;
+}
+
+bool st_policy_resolve(st_policy *p, const char *home, st_err *err) {
+    return resolve_paths(&p->read, &p->links, home, err) &&
+           resolve_paths(&p->write, &p->links, home, err);
 }
 
 bool st_policy_env_allowed(const st_policy *p, const char *name) {

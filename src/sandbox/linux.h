@@ -94,6 +94,9 @@ typedef enum {
 } st_block_mode;
 /* Blocks calls that could weaken the sandbox. Returns 0, or the listener, or -1. */
 int st_seccomp_block(st_block_mode mode, st_step *step);
+/* True for system calls of another architecture. They are always refused. */
+struct seccomp_data;
+bool st_seccomp_is_foreign(const struct seccomp_data *d);
 /* Makes calls that the kernel can refuse stop for the tracer. */
 bool st_seccomp_trace(st_step *step);
 

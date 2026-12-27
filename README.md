@@ -21,7 +21,7 @@ Stanch runs AI coding agents inside an operating-system sandbox, and signs a rec
 For macOS and Ubuntu. Git must be installed in a system folder, such as `/usr/bin`, or with Homebrew.
 
 ```sh
-version=0.1.0
+version=0.1.0-rc.4
 name=stanch-$version-$(uname -s | sed 's/Darwin/macos/; s/Linux/linux/')-$(uname -m | sed 's/aarch64/arm64/')
 url=https://github.com/Zarqnix/stanch/releases/download/v$version
 curl -fLO --connect-timeout 10 "$url/$name.tar.gz"
@@ -82,7 +82,7 @@ Some things do not work inside:
 **Refusal counts**
 
 - **macOS:** a minimum. The system can lose reports, so a receipt says "at least this many". Accounts without administrator rights get no count.
-- **Linux:** not counted unless you add `--count-refusals`, which gives the exact number of refused operations. Merely looking a file up is not one of them, so an attempt that ends there is blocked but not counted. It made commands 11% to 33% slower in tests, and `gdb`, `strace` and AddressSanitizer's leak check do not work while it is on. On macOS the option changes nothing.
+- **Linux:** not counted unless you add `--count-refusals`, which counts every refused operation of the kinds that [DESIGN.md](DESIGN.md), section 6.3, lists. Merely looking a file up is not one of them, so an attempt that ends there is blocked but not counted. It made commands 11% to 33% slower in tests, and `gdb`, `strace` and AddressSanitizer's leak check do not work while it is on. On macOS the option changes nothing.
 
 **On Linux, some protected names can only be dealt with afterwards.** If a command creates `.vscode`, `.git` or a similar name deep inside the repository, Stanch renames it to `<name>.stanch-blocked` when the run ends, tells you, and writes no receipt for that run (exit code 70).
 
@@ -104,11 +104,15 @@ stanch verify stanch_receipt.json --allowed-key-id <id> --repo . --base origin/m
 | Option | What it adds |
 |---|---|
 | `--allowed-key-id` | The receipt was signed by a key you trust. Can be repeated |
-| `--repo` | The code is exactly what Stanch saw when the run ended |
-| `--base` | Every commit since the branch left the base is covered by a receipt |
+| `--repo` | The code is exactly what Stanch saw when the run ended. `.stanch/` holds nothing but receipts |
+| `--base` | Everything that the branch changes, compared with the base, is covered by receipts. Commits in between are not checked one by one |
 | `--chain-root` | The chain is intact back to a receipt you name |
 
-**Use all of the first three in a merge gate.** Without them, `VALID` means only that the file has not changed since someone signed it.
+**Use all of the first three in a merge gate,** with full commit IDs and a complete clone. Without them, `VALID` means only that the file has not changed since someone signed it.
+
+**`VALID` does not mean that the command succeeded,** or that the code is good. It says where the code came from. The line `outcome` tells whether the command failed. The command, the network mode and the policy are shown as well, but do not decide.
+
+If the base and the branch have several nearest common ancestors, after merges in both directions, the answer is `INVALID`: it is then not clear what the branch changes.
 
 The exit code is 0 for `VALID`, 1 for `INVALID`, 2 if something could not be read, and 64 for incorrect arguments.
 

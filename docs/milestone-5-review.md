@@ -105,6 +105,9 @@ The nightly workflow also tries the newest systems. This was its first run.
 | **R48** | What stops `v0.1.0`? | Any way out of the sandbox, false receipt, hang or unexplained nightly failure, or fewer than five nightly runs. After a fix: `rc.4` and at least three more days |
 | **R49** | Announce `v0.1.0`? | Not yet |
 | **R50** | What happens to `rc.2` and `rc.3`? | They stay, marked as replaced |
+| **R51** | Review the security-critical code once more? | Done on 2026-12-27, by three reviewers with fresh eyes. They found the faults that `v0.1.0-rc.4` fixes |
+| **R53 to R56** | How to fix them | See DESIGN.md, section 11 |
+| **R57** | Release the fixes as `v0.1.0-rc.4`? | Approved. `v0.1.0` follows after at least three more days |
 
 **Found while preparing `v0.1.0-rc.2`:** macOS receipts broke the R7 rule that the minimum is never above the true number. On busy Macs, 18 of 61 self-checks of the normal build failed, with counts up to twice the truth. The Milestone 2 tests had only ever run one command at a time. The cause was the saved log, which returned some events twice.
 

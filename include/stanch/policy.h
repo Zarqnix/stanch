@@ -18,6 +18,7 @@ typedef struct {
     bool workspace_writable;
     st_strv read;
     st_strv write;
+    st_strv links; /* system links on the way to these: pairs of path and real path */
     st_strv env_templates;
     st_net_mode net;
     st_strv net_allow;
@@ -34,6 +35,10 @@ bool st_policy_set_net(st_policy *p, const char *mode, st_err *err);
 bool st_policy_set_net_allow(st_policy *p, const st_strv *hosts, st_err *err);
 /* Call last: sorts the lists and checks that the settings are consistent. */
 bool st_policy_finish(st_policy *p, st_err *err);
+/* Call after that, just before the policy is used. Replaces each path by its real one.
+ * Refuses links, unless they belong to the system: whoever can change a folder on the
+ * way, such as the command of an earlier run, could lead the path anywhere. */
+bool st_policy_resolve(st_policy *p, const char *home, st_err *err);
 /* True if the command may see this environment variable. */
 bool st_policy_env_allowed(const st_policy *p, const char *name);
 /* SHA-256 of the canonical policy, independent of machine and user name. */

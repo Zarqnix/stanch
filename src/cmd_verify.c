@@ -60,6 +60,28 @@ static verdict cover_gap(const char *repo, const st_receipt *newest, const char 
     return OK;
 }
 
+/* A file below .stanch, or the receipt file, in the commit that is checked. */
+static bool accept_receipt(void *ctx, const char *path, const st_buf *content, st_err *why) {
+    const st_strv *allowed = ctx;
+    static const char archive[] = ST_ARCHIVE_DIR "/";
+    char hash[65];
+    st_receipt r;
+    if (!st_receipt_verify(content->p, content->len, &r, why))
+        return false;
+    bool ok = st_key_allowed(allowed, r.key_id);
+    if (!ok)
+        st_err_set(why, "it was signed by a key that is not allowed");
+    st_receipt_free(&r);
+    /* An archived receipt is named after its own hash. */
+    st_sha256_hex(content->p, content->len, hash);
+    if (ok && strncmp(path, archive, sizeof archive - 1) == 0 &&
+        strncmp(path + sizeof archive - 1, hash, 64) != 0) {
+        st_err_set(why, "its name does not match its content");
+        ok = false;
+    }
+    return ok;
+}
+
 static verdict check_repo(const st_cli *c, const st_receipt *r, const st_archive *archive,
                           char *summary, size_t summary_len, st_err *err) {
     if (!r->git_head_sha || !r->git_diff_sha256) {
@@ -76,9 +98,10 @@ static verdict check_repo(const st_cli *c, const st_receipt *r, const st_archive
         return ERROR;
     }
     const char *repo = git.toplevel;
-    bool clean = false;
+    bool clean = false, ambiguous = false;
     size_t used = 1;
-    if (!(head = st_git_resolve_commit(repo, c->head ? c->head : "HEAD", err)) ||
+    if (!st_git_is_complete(repo, err) ||
+        !(head = st_git_resolve_commit(repo, c->head ? c->head : "HEAD", err)) ||
         (c->base && !(base = st_git_resolve_commit(repo, c->base, err))) ||
         !(start = st_git_resolve_commit(repo, r->git_head_sha, err)))
         goto out;
@@ -101,15 +124,18 @@ static verdict check_repo(const st_cli *c, const st_receipt *r, const st_archive
     }
     const char *from = start;
     if (base) {
-        if (!(fork_point = st_git_merge_base(repo, base, head, err)))
+        if (!(fork_point = st_git_merge_base(repo, base, head, &ambiguous, err))) {
+            v = ambiguous ? INVALID : ERROR;
             goto out;
+        }
         v = cover_gap(repo, r, fork_point, archive, &used, err);
         if (v != OK)
             goto out;
         v = ERROR;
         from = fork_point;
     }
-    if (!st_git_check_excluded(repo, from, head, &clean, err))
+    st_strv allowed = c->allowed_key_ids; /* a view of the list, not a copy */
+    if (!st_git_check_excluded(repo, from, head, accept_receipt, &allowed, &clean, err))
         goto out;
     v = clean ? OK : INVALID;
     if (base)
@@ -241,6 +267,13 @@ int st_cmd_verify(const st_cli *c) {
     printf("%-22s %s\n", "signer", pinned ? "allowed key" : "NOT PINNED");
     printf("%-22s %s\n", "chain", chain_summary);
     printf("%-22s %s\n", "code", c->repo ? repo_summary : "not checked (use --repo)");
+    /* The receipt of a failed command is as true as any other [R56]. But no one should
+     * take "VALID" for "it worked". */
+    const int64_t exit_code = st_json_get(r.doc, "exit_code")->integer;
+    if (exit_code == 0)
+        printf("%-22s %s\n", "outcome", "the command succeeded (exit code 0)");
+    else
+        printf("%-22s the command FAILED (exit code %" PRId64 ")\n", "outcome", exit_code);
     print_receipt(&r);
     code = ST_EXIT_OK;
 out:

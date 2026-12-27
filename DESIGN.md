@@ -228,6 +228,8 @@ allow = ["api.anthropic.com"]
 pass = ["ANTHROPIC_API_KEY"]
 ```
 
+**A path must not go through a link,** except for links that belong to the system. A command of an earlier run could have replaced a folder on the way by a link to your home directory **[R53]**. Stanch names the real path to write instead.
+
 A policy cannot unlock the built-in sensitive paths. The only exception is exact template names under `allow_env_templates`. Command-line options override the file. Stanch reads the file only when `--policy` is given, and never discovers one silently.
 
 ### 4.4 Real agents need more than the workspace
@@ -330,7 +332,9 @@ A prototype covered a modified file, a deletion, an untracked file with a space 
 - A dirty file *inside* a submodule is not covered. Only the submodule's commit is.
 - Sparse checkouts are refused, because every absent file would look deleted.
 - A new file that is ignored but later added with `git add -f` causes a mismatch.
-- `.stanch/` and `stanch_receipt.json` are outside the hash, so `verify --repo` also checks that they contain nothing but receipts. Otherwise code could be hidden there.
+- `.stanch/` and `stanch_receipt.json` are outside the hash. So `verify --repo` requires every file that was added or changed there to be a valid receipt, signed by a trusted key if any is named **[R54]**. Otherwise code could be hidden there.
+- **Several common ancestors, or an incomplete history, are refused [R53].** After merges in both directions, a branch and its base can have more than one nearest common ancestor. What the branch changes then depends on which is asked about. Until `0.1.0-rc.4`, someone else's receipt could be reused there to undo work on the base.
+- **Nothing in the repository may keep Stanch waiting.** A pipe named `.gitignore` makes Git wait for ever. Stanch refuses such files, and gives every Git command a time limit: 15 minutes for hashing the files, 2 minutes for everything else.
 - **Git is itself an escape route.** Repository settings can make Git run programs. Stanch therefore runs its own post-run Git commands inside a sandbox with no network, with hooks and `fsmonitor` disabled. If `.git` or its protected files changed during the run, it does not run Git, and records `git_diff_sha256` as null.
 
 - **Which Git runs [R34].** A folder that a command can write to is often on `PATH`: a virtual environment in the project, or `node_modules/.bin` under `npm run`. Stanch therefore ignores every folder on `PATH` that is not in `/usr`, `/bin`, `/sbin` or `/opt`, that others than root can change (Homebrew's own `bin` folders are the exception), that is part of any repository, or that is inside the workspace or a path the policy makes writable. It starts Git by its full path, before the command runs, and passes only the remaining folders to it, so that a helper such as `git-lfs` comes from them too. With no such Git, Stanch refuses with exit 71. People who keep Git or `git-lfs` only in their home directory must install it in a system folder.
@@ -503,11 +507,11 @@ profile stanch /usr/{,local/}bin/stanch flags=(unconfined) {
 
 ### 6.3 Counting refusals on Linux [D9, R11]
 
-**Counting is off by default.** Both refusal fields are then null, and nothing traces the command. `--count-refusals` turns it on, and both fields then hold the same exact number.
+**Counting is off by default.** Both refusal fields are then null, and nothing traces the command. `--count-refusals` turns it on, and both fields then hold the same number.
 
 | | Default | `--count-refusals` |
 |---|---|---|
-| `refusal_count`, `refusal_count_min` | null, null | The exact number, twice |
+| `refusal_count`, `refusal_count_min` | null, null | The number, twice |
 | Added time | None | 11% to 33% in tests |
 | `gdb`, `strace`, AddressSanitizer's leak check | Work | Fail, because Linux allows one tracer for each process |
 | Protection | The same | The same |
@@ -516,7 +520,7 @@ The measurements, and the reasons for this choice, are in [docs/milestone-3-refu
 
 - **Stanch never signs a partial number.** Counting only what is cheap to count would leave out file refusals, so an agent that tried to read `.env` 5,000 times could show "at least 0".
 - **The tracer only counts.** The kernel enforces every rule, so a counting error cannot open the sandbox.
-- **What is counted:** calls that open, create, change, delete, rename or run a file and fail with "permission denied", "not permitted" or "read-only"; connections refused because there is no network; and system calls that Stanch always blocks.
+- **What is counted:** calls that open, create, change, delete, rename or run a file and fail with "permission denied", "not permitted" or "read-only"; connections and messages refused because there is no network; and system calls that Stanch always blocks, including all 32-bit ones. The list is in `src/sandbox/linux_seccomp.c`. **Nobody can promise that it is complete, so the number is not called exact [R55].**
 - **What is not:** looking up a file's details, and paths that do not exist in the sandbox, such as `/home`. Some programs look a file up before they open it, and give up there. A blocked attempt to read `~/.ssh` can then be missing from the count, as with `cat` on Ubuntu 26.04. Ordinary permission errors are counted too, since the kernel does not say which layer refused.
 
 **macOS and Linux counts are not comparable.** A non-zero count is also normal, because tools often probe paths they do not need. The gate reports the count but should not fail on it by default.
@@ -583,8 +587,10 @@ An allowed host can still carry data out. Allowing `github.com` lets an agent pu
 | Git | Clean, dirty, untracked, renamed, no commits, no repository, worktree, submodule, LFS |
 | Containment | An escape suite: symlinks, hard links, renames, `/proc`, sockets, `.git` replacement, nested namespaces |
 | Planted programs | A `git`, a Git helper and libraries left in project folders on `PATH` and `LD_LIBRARY_PATH`; none may run outside the sandbox or change a receipt |
+| The merge gate | A receipt reused to undo work on the base, incomplete histories, damaged commits, and files hidden among the receipts |
+| What runs leave behind | A policy path replaced by a link, pipes with names that Git reads, and a reader of the messages that goes away |
 | Fail-closed | Each setup step forced to fail; the command must never start |
-| Refusals | 0, 1, 1,500 and 5,000. Linux: exact with `--count-refusals`, and null without. macOS: the minimum is never above the true number, and an unreadable log gives null |
+| Refusals | 0, 1, 1,500 and 5,000. Linux: the true number with `--count-refusals`, and null without. macOS: the minimum is never above the true number, and an unreadable log gives null |
 | Impatient clients | `stanch mcp` ended as Claude Code does it, killed outright, killed with its whole group, and left alone by a client that disappears. Each time: a valid receipt, and no process left |
 | Signals | `Ctrl-C` with children, grandchildren and detached processes |
 | Cross-platform | Linux receipt verified on macOS, and the reverse |
@@ -774,6 +780,10 @@ All recommendations were approved on 2026-12-24, with one condition on D9.
 | **R34** | Which Git may Stanch run? | **Approved:** only one from a system folder, with a `PATH` of system folders only for its helpers. Otherwise refuse |
 | **R35** | Release while the code scanner has an open alert? | **No.** Fix it, or dismiss it with a written reason |
 | **R41** | Clients kill `stanch mcp` before it can write its receipt. What should happen? | **Approved:** a second process survives, stops the server and writes the receipt, with a hard limit of 5 seconds. `stanch run` is unchanged |
+| **R53** | Several common ancestors, policy paths through links, and files that Git waits for | **Refuse** each of them |
+| **R54** | What may `.stanch/` hold? | Only valid receipts, by a trusted key if any is named |
+| **R55** | Is the refusal count on Linux exact? | It counts a fixed list of operations, and is no longer called exact |
+| **R56** | Is the receipt of a failed command valid? | **Yes,** and `verify` says that the command failed |
 | **D12** | Require independent code review before merging? | Yes, once there is a second maintainer. Until then, require all automated checks |
 
 The licence is **Apache-2.0**, chosen for its explicit patent grant.

@@ -6,6 +6,7 @@
 #include "stanch/policy.h"
 #include "stanch/receipt.h"
 
+#include <signal.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -50,7 +51,7 @@ static bool load_policy(const st_cli *c, const char *home, st_policy *p, st_err 
         st_err_set(err, "a policy for stanch mcp cannot make paths writable (filesystem.write)");
         return false;
     }
-    return st_policy_finish(p, err);
+    return st_policy_finish(p, err) && st_policy_resolve(p, home, err);
 }
 
 /* --chain links only to a receipt that is itself valid. */
@@ -238,6 +239,8 @@ out:
 int st_cmd_run(const st_cli *c) {
     st_err err = {{0}};
     int code = ST_EXIT_USAGE;
+    /* Whoever reads the messages may stop reading. The receipt must be written anyway. */
+    signal(SIGPIPE, SIG_IGN);
     if (c->cmd == ST_CMD_MCP && !st_leash_start(AFTERLIFE_S, &err)) {
         fprintf(stderr, "stanch: refused: %s\nstanch: the command was not run\n", err.msg);
         return ST_EXIT_REFUSED;

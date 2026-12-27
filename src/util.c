@@ -376,3 +376,18 @@ void st_wipe(void *p, size_t n) {
     while (n > 0)
         b[--n] = 0;
 }
+
+char *st_resolve(const char *path) {
+    char *real = realpath(path, NULL);
+    if (real)
+        return real;
+    const char *slash = strrchr(path, '/');
+    if (!slash || slash == path)
+        return st_strdup(path);
+    char *parent = st_strndup(path, (size_t)(slash - path));
+    char *up = st_resolve(parent);
+    real = st_asprintf("%s%s", strcmp(up, "/") == 0 ? "" : up, slash);
+    free(parent);
+    free(up);
+    return real;
+}

@@ -1,6 +1,7 @@
 /* SPDX-License-Identifier: Apache-2.0 */
 #include "stanch/gitstate.h"
 #include "src/crypto/crypto.h"
+#include "src/supervise.h"
 #include "stanch/receipt.h"
 #include "stanch/tools.h"
 
@@ -8,20 +9,27 @@
 #include <fcntl.h>
 #include <ftw.h>
 #include <poll.h>
+#include <signal.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <strings.h>
 #include <sys/stat.h>
 #include <sys/wait.h>
 #include <unistd.h>
 
 #define MAX_OUTPUT ((size_t)256 * 1024 * 1024)
 #define MAX_STDERR 4096
+/* Nothing in a repository may keep Stanch waiting for ever. Hashing all files of a
+ * large one takes time, and everything else is quick. */
+#define LIMIT_MS (2 * 60 * 1000)
+#define HASH_LIMIT_MS (15 * 60 * 1000)
 
 extern char **environ;
 
 static const st_strv *confine_prefix;
 static const char *confine_tmp;
+static int64_t limit_ms = LIMIT_MS;
 static char *git_file, *git_dirs; /* the Git to run, and the PATH for its helpers */
 
 void st_git_confine(const st_strv *prefix, const char *tmp) {
@@ -109,6 +117,7 @@ static int run_git(const char *repo, const char *const *extra_env, const char *c
             _exit(127);
         for (int fd = 3; fd < 256; fd++)
             close(fd);
+        signal(SIGPIPE, SIG_DFL);
         environ = env.v;
         execv(argv.v[0], argv.v);
         _exit(127);
@@ -131,9 +140,16 @@ static int run_git(const char *repo, const char *const *extra_env, const char *c
     st_buf errs = {0};
     st_buf_str(&errs, "");
     struct pollfd pfd[2] = {{.fd = op[0], .events = POLLIN}, {.fd = ep[0], .events = POLLIN}};
-    bool too_big = false, io_error = false;
+    bool too_big = false, io_error = false, late = false;
+    const int64_t deadline = st_now_ms() + limit_ms;
     while (pfd[0].fd >= 0 || pfd[1].fd >= 0) {
-        if (poll(pfd, 2, -1) < 0) {
+        const int64_t left = deadline - st_now_ms();
+        if (left <= 0) {
+            late = true;
+            kill(pid, SIGKILL);
+            break;
+        }
+        if (poll(pfd, 2, (int)left) < 0) {
             if (errno == EINTR)
                 continue;
             io_error = true;
@@ -164,9 +180,11 @@ static int run_git(const char *repo, const char *const *extra_env, const char *c
     pid_t w;
     while ((w = waitpid(pid, &ws, 0)) < 0 && errno == EINTR)
         ;
-    if (w == pid && WIFEXITED(ws) && !too_big && !io_error)
+    if (w == pid && WIFEXITED(ws) && !too_big && !io_error && !late)
         status = WEXITSTATUS(ws);
-    if (status == 127) {
+    if (late) {
+        st_err_set(err, "git did not finish within %d minutes", (int)(limit_ms / 60000));
+    } else if (status == 127) {
         st_err_set(err, "git could not be started");
         status = -1;
     } else if (too_big) {
@@ -334,23 +352,85 @@ void st_git_identity(const char *dir, st_buf *config) {
     }
 }
 
-/* The command is fixed by docs/receipt-spec.md. The extra options cancel user
- * settings that could otherwise change the output. */
-static bool hash_trees(const char *repo, const char *const *env, const char *from, const char *to,
-                       char out[65], st_err *err) {
-    st_buf b = {0};
-    int rc = run_git(repo, env,
-                     ARGS("diff-tree", "-r", "-z", "--raw", "--no-renames", "--no-abbrev",
-                          "--no-relative", "--ignore-submodules=none", "-O/dev/null", from, to,
-                          "--", ".", ":(exclude,top)" ST_RECEIPT_FILE, ":(exclude,top).stanch"),
-                     &b, err);
-    if (rc == 0)
-        st_sha256_hex(b.p, b.len, out);
-    st_buf_free(&b);
-    return rc == 0;
+/* Every difference between two commits or trees, in the form that
+ * docs/receipt-spec.md fixes. The extra options cancel user settings that could
+ * otherwise change the output. Git gets no paths to leave out: in a damaged tree,
+ * its search for them can end early and hide what comes after. */
+static bool raw_diff(const char *repo, const char *const *env, const char *from, const char *to,
+                     st_buf *out, st_err *err) {
+    return run_git(repo, env,
+                   ARGS("diff-tree", "-r", "-z", "--raw", "--no-renames", "--no-abbrev",
+                        "--no-relative", "--ignore-submodules=none", "-O/dev/null", from, to),
+                   out, err) == 0;
 }
 
-/* --- Temporary index and object store --- */
+/* One record: ":<old mode> <new mode> <old id> <new id> <status>\0<path>\0". */
+typedef struct {
+    const char *start, *path, *new_mode;
+    char new_id[65];
+    size_t len; /* of the whole record */
+} change;
+
+/* Reads the record at `*at`, and moves on. False at the end, or if `*sane` turns
+ * false: then Git listed something that no well-formed commit contains. */
+static bool next_change(const st_buf *b, size_t *at, const char **last, change *c, bool *sane) {
+    if (*at >= b->len)
+        return false;
+    const char *p = b->p + *at, *end = b->p + b->len;
+    const char *path = p + strlen(p) + 1;
+    /* In a well-formed tree each name is there once, and they are in order. */
+    if (p[0] != ':' || strlen(p) < 15 || path >= end || !path[0] ||
+        (*last && strcmp(*last, path) >= 0)) {
+        *sane = false;
+        return false;
+    }
+    *c = (change){.start = p, .path = path, .new_mode = p + 8};
+    const char *id = strchr(p + 15, ' '); /* after the old ID */
+    size_t n = id ? strcspn(id + 1, " ") : 0;
+    if ((n != 40 && n != 64)) {
+        *sane = false;
+        return false;
+    }
+    memcpy(c->new_id, id + 1, n);
+    c->len = (size_t)(path - p) + strlen(path) + 1;
+    *at += c->len;
+    *last = path;
+    return true;
+}
+
+static bool is_or_in(const char *path, const char *name) {
+    size_t n = strlen(name);
+    return strncmp(path, name, n) == 0 && (path[n] == '\0' || path[n] == '/');
+}
+
+/* Receipts are left out of the hash, because they are written after it. */
+static bool is_excluded(const char *path) {
+    return is_or_in(path, ST_RECEIPT_FILE) || is_or_in(path, ".stanch");
+}
+
+static const char malformed[] = "Git lists changes that no well-formed commit contains";
+
+static bool hash_trees(const char *repo, const char *const *env, const char *from, const char *to,
+                       char out[65], st_err *err) {
+    st_buf all = {0}, kept = {0};
+    size_t at = 0;
+    const char *last = NULL;
+    change c;
+    bool ok = raw_diff(repo, env, from, to, &all, err), sane = true;
+    st_buf_str(&kept, "");
+    while (ok && next_change(&all, &at, &last, &c, &sane))
+        if (!is_excluded(c.path))
+            st_buf_add(&kept, c.start, c.len);
+    if (ok && !sane) {
+        st_err_set(err, "%s", malformed);
+        ok = false;
+    }
+    if (ok)
+        st_sha256_hex(kept.p, kept.len, out);
+    st_buf_free(&kept);
+    st_buf_free(&all);
+    return ok;
+}
 
 static int remove_entry(const char *path, const struct stat *sb, int type, struct FTW *ftw) {
     (void)sb, (void)type, (void)ftw;
@@ -423,11 +503,40 @@ static bool hash_with_temp(const char *repo, const char *head, const char *tmp, 
     return ok;
 }
 
+/* Git opens some files of a repository without looking at what they are. For a pipe
+ * it then waits until someone writes to it, and a device can do anything. */
+static char *special;
+static int find_special(const char *path, const struct stat *sb, int type, struct FTW *ftw) {
+    static const char *const read_by_git[] = {".gitignore", ".gitattributes", ".gitmodules"};
+    /* Not sockets: opening one fails at once, and Git itself can have one in .git. */
+    if (type != FTW_F || !(S_ISFIFO(sb->st_mode) || S_ISCHR(sb->st_mode) || S_ISBLK(sb->st_mode)))
+        return 0;
+    bool matters = strstr(path, "/.git/") != NULL;
+    for (size_t i = 0; i < sizeof read_by_git / sizeof *read_by_git; i++)
+        matters = matters || strcasecmp(path + ftw->base, read_by_git[i]) == 0;
+    if (matters)
+        special = st_strdup(path);
+    return matters;
+}
+
+static bool only_ordinary_files(const char *repo, st_err *err) {
+    special = NULL;
+    nftw(repo, find_special, 32, FTW_PHYS);
+    if (!special)
+        return true;
+    st_err_set(err, "%.300s is not an ordinary file, and Git could wait for it for ever", special);
+    free(special);
+    special = NULL;
+    return false;
+}
+
 bool st_git_hash_worktree(const char *repo, const char *head, char out[65], st_err *err) {
     if (!is_object_id(head)) {
         st_err_set(err, "not a full commit ID");
         return false;
     }
+    if (!only_ordinary_files(repo, err))
+        return false;
     char *top = git_line(repo, NULL, ARGS("rev-parse", "--show-toplevel"), err);
     if (!top)
         return false;
@@ -437,7 +546,9 @@ bool st_git_hash_worktree(const char *repo, const char *head, char out[65], st_e
     if (!mkdtemp(tmp)) {
         st_err_set(err, "cannot create a temporary directory: %s", strerror(errno));
     } else {
+        limit_ms = HASH_LIMIT_MS;
         ok = hash_with_temp(top, head, tmp, out, err);
+        limit_ms = LIMIT_MS;
         nftw(tmp, remove_entry, 16, FTW_DEPTH | FTW_PHYS);
     }
     free(tmp);
@@ -466,13 +577,35 @@ char *st_git_resolve_commit(const char *repo, const char *rev, st_err *err) {
     return NULL;
 }
 
-char *st_git_merge_base(const char *repo, const char *a, const char *b, st_err *err) {
-    char *id = git_line(repo, NULL, ARGS("merge-base", a, b), err);
+/* Two histories can have several common ancestors that are equally near. What a pull
+ * request changes then depends on which one is asked about, and a receipt that covers
+ * the way from one says nothing about the others. So there must be exactly one. */
+char *st_git_merge_base(const char *repo, const char *a, const char *b, bool *ambiguous,
+                        st_err *err) {
+    *ambiguous = false;
+    char *id = git_line(repo, NULL, ARGS("merge-base", "--all", a, b), err);
     if (id && is_object_id(id))
         return id;
+    if (id && strchr(id, '\n')) {
+        *ambiguous = true;
+        st_err_set(err, "the base and head commits have several common ancestors, so it is not "
+                        "clear what changed. Bring the branch up to date, for example with a "
+                        "rebase, and run again");
+    } else {
+        st_err_set(err, "the base and head commits have no common ancestor in this clone");
+    }
     free(id);
-    st_err_set(err, "the base and head commits have no common ancestor in this clone");
     return NULL;
+}
+
+bool st_git_is_complete(const char *repo, st_err *err) {
+    char *shallow = git_line(repo, NULL, ARGS("rev-parse", "--is-shallow-repository"), err);
+    const bool complete = shallow && strcmp(shallow, "false") == 0;
+    if (shallow && !complete)
+        st_err_set(err, "this is a shallow clone, which lacks part of the history. Fetch all of "
+                        "it (in GitHub Actions: fetch-depth: 0)");
+    free(shallow);
+    return complete;
 }
 
 int st_git_is_ancestor(const char *repo, const char *old, const char *new_, st_err *err) {
@@ -496,41 +629,44 @@ static bool is_receipt_path(const char *path) {
     return strncmp(path, mcp, sizeof mcp - 1) == 0 && !strchr(path + sizeof mcp - 1, '/');
 }
 
-bool st_git_check_excluded(const char *repo, const char *from, const char *to, bool *clean,
-                           st_err *err) {
+/* A pull request with more receipts than this is not an honest one. */
+#define MAX_RECEIPTS 5000
+
+bool st_git_check_excluded(const char *repo, const char *from, const char *to, st_accept accept,
+                           void *ctx, bool *clean, st_err *err) {
     st_buf b = {0};
-    int rc = run_git(repo, NULL,
-                     ARGS("diff-tree", "-r", "-z", "--raw", "--no-renames", "--no-abbrev",
-                          "--no-relative", "--ignore-submodules=none", from, to, "--",
-                          ":(top)" ST_RECEIPT_FILE, ":(top).stanch"),
-                     &b, err);
-    if (rc != 0) {
-        st_buf_free(&b);
-        return false;
-    }
+    size_t at = 0, receipts = 0;
+    const char *last = NULL;
+    change c;
+    bool ok = raw_diff(repo, NULL, from, to, &b, err);
     *clean = true;
-    /* Each record is ":<old mode> <new mode> <old id> <new id> <status>\0<path>\0". */
-    const char *p = b.p, *end = b.p + b.len;
-    while (p < end && *clean) {
-        const char *path = p + strlen(p) + 1;
-        if (strlen(p) < 15 || path >= end) {
-            *clean = false;
-            break;
-        }
-        const char *new_mode = p + 8;
-        bool deleted = strncmp(new_mode, "000000", 6) == 0;
-        bool plain_file = strncmp(new_mode, "100644", 6) == 0;
-        if (!deleted && !(plain_file && is_receipt_path(path))) {
-            char shown[121];
-            size_t n = 0;
-            for (; n < sizeof shown - 1 && path[n]; n++)
-                shown[n] = path[n] >= 0x20 && path[n] < 0x7f ? path[n] : '?';
-            shown[n] = '\0';
+    while (ok && *clean && next_change(&b, &at, &last, &c, clean)) {
+        if (!is_excluded(c.path) || strncmp(c.new_mode, "000000", 6) == 0)
+            continue;
+        char shown[121];
+        size_t n = 0;
+        for (; n < sizeof shown - 1 && c.path[n]; n++)
+            shown[n] = c.path[n] >= 0x20 && c.path[n] < 0x7f ? c.path[n] : '?';
+        shown[n] = '\0';
+        st_buf content = {0};
+        st_err why = {{0}};
+        if (strncmp(c.new_mode, "100644", 6) != 0 || !is_receipt_path(c.path)) {
             st_err_set(err, "%s is not a receipt, and this path is not covered by the hash", shown);
             *clean = false;
+        } else if (++receipts > MAX_RECEIPTS) {
+            st_err_set(err, "more than %d receipts were added", MAX_RECEIPTS);
+            *clean = false;
+        } else if (run_git(repo, NULL, ARGS("cat-file", "blob", c.new_id), &content, err) != 0) {
+            ok = false;
+        } else if (!accept(ctx, c.path, &content, &why)) {
+            st_err_set(err, "%s is not covered by the hash, so it must be a receipt: %.300s", shown,
+                       why.msg);
+            *clean = false;
         }
-        p = path + strlen(path) + 1;
+        st_buf_free(&content);
     }
+    if (ok && !*clean && !err->msg[0])
+        st_err_set(err, "%s", malformed);
     st_buf_free(&b);
-    return true;
+    return ok;
 }

@@ -2,29 +2,24 @@
 
 Stanch uses [semantic versioning](https://semver.org). Before 1.0, any release can change behaviour.
 
-## 0.1.0 (not released)
+## 0.1.0-rc.4 (2026-12-27)
 
-The first release. Before 1.0, any release can change behaviour. The program is the same as 0.1.0-rc.3.
+A pre-release. Use it for testing only. **Please do not use earlier versions.**
 
-**Please read this first**
+**Security fixes.** A review before the release found these faults. All versions up to 0.1.0-rc.3 have them.
 
-- **Nobody independent has reviewed the code.** Do not make Stanch your only protection.
-- Real use found faults that the tests had missed, up to the last pre-release. More are likely. Please [report them privately](SECURITY.md).
+- **The merge gate could be tricked.** With several common ancestors between a branch and its base, `verify --base` looked at only one. Someone without a trusted key could reuse another person's receipt to undo work on the base, and the usual diff did not show it. Such histories are now refused, and so are shallow clones.
+- **A policy path could be replaced.** If a policy let a command write to a folder inside another repository, an earlier run there could replace that folder by a link to the home directory, and the next run could write there. Policy paths that go through a link are now refused, unless the link belongs to the system.
+- **Stanch could wait for ever** if a command left a pipe with a name that Git reads, such as `.gitignore`. Such files are now refused, and Git commands have a time limit.
+- **Files could hide in `.stanch/`,** which the hash does not cover. Everything added there must now be a valid receipt, signed by a trusted key if any is named. Damaged commits that hide files from Git's own search are refused.
 
-**What it does**
+**Also changed**
 
-- **`stanch run`** confines a command, such as an AI coding agent, to its repository, and signs a receipt of the run. By default the command has no network.
-- **`stanch mcp`** runs an MCP server with a read-only workspace. It leaves a receipt even if its client kills it.
-- **`--net-allow`** limits a command to named hosts, over HTTPS.
-- **`stanch verify`** checks a receipt offline: its signature, its signer, its chain, and that it matches the code.
-- **`stanch selfcheck`** tests the sandbox on the computer it runs on.
-- **`examples/claude-code.sh`** starts Claude Code inside Stanch.
+- `verify` prints a line `outcome`, which says whether the command failed. The receipt of a failed command is still valid.
+- `stanch run` writes its receipt and returns the right exit code even if nobody reads its messages any more.
+- On Linux, `--count-refusals` counts more kinds of refusals: messages to a network address, changes through an open file, and 32-bit system calls. The number is no longer called exact.
 
-**Tested on** macOS 15, 26 and 27, Ubuntu 22.04, 24.04 and 26.04, and with Claude Code on macOS. The exact list, with everything that is untested, is in [DESIGN.md](DESIGN.md), section 10.
-
-**Not tested:** Claude Code on Linux with a real model, any other AI agent, Linux desktop installations, other Linux distributions, and WSL2.
-
-**Known limits:** see 0.1.0-rc.2 below, and [DESIGN.md](DESIGN.md).
+**Not tested:** as for 0.1.0-rc.3. Nobody independent has reviewed the code.
 
 ## 0.1.0-rc.3 (2026-12-26)
 

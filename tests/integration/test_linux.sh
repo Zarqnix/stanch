@@ -199,10 +199,10 @@ printf '[filesystem]\nread = ["~/docs", "%s"]\n' "$HOME/.ssh" >"$T/ssh.toml"
 expect 64 "would expose" "$STANCH" run --policy "$T/ssh.toml" -- cat "$HOME/.ssh/id"
 ln -s "$HOME/.ssh" "$T/innocent"
 printf '[filesystem]\nread = ["%s/innocent"]\n' "$T" >"$T/link.toml"
-expect 1 "denied" "$STANCH" run --policy "$T/link.toml" -- cat "$HOME/.ssh/id"
+expect 64 "goes through the link" "$STANCH" run --policy "$T/link.toml" -- cat "$HOME/.ssh/id"
 ln -s "$HOME/docs" "$T/docs-link"
 printf '[filesystem]\nread = ["%s/docs-link"]\n' "$T" >"$T/link2.toml"
-expect 0 "doc" "$STANCH" run --policy "$T/link2.toml" -- cat "$T/docs-link/note"
+expect 64 "Write the real path instead: $HOME/docs" "$STANCH" run --policy "$T/link2.toml" -- cat "$T/docs-link/note"
 printf '[filesystem]\nread = ["%s/missing"]\n' "$T" >"$T/missing.toml"
 expect 71 "does not exist" "$STANCH" run --policy "$T/missing.toml" -- true
 # The signing key.

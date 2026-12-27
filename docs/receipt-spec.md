@@ -28,7 +28,7 @@ Every field is required. An unknown field makes the receipt invalid.
 | `exit_code` | Integer from 0 to 255 |
 | `policy_hash` | 64 lowercase hex digits |
 | `network_mode` | `none`, `allow` or `allowlist` |
-| `refusal_count` | The exact number of refused operations (integer of at least 0), or null if it is not known. Always null on `macos` |
+| `refusal_count` | The number of refused operations that were counted (integer of at least 0), or null if they were not. Always null on `macos` |
 | `refusal_count_min` | At least this many operations were refused (integer of at least 0), or null if nothing is known |
 | `git_head_sha` | Commit where the run started (40 or 64 lowercase hex digits), or null |
 | `git_diff_sha256` | 64 lowercase hex digits, or null. Always null if `git_head_sha` is null |
@@ -37,9 +37,9 @@ Every field is required. An unknown field makes the receipt invalid.
 
 If neither refusal field is null, `refusal_count` must be at least `refusal_count_min`. On `linux`, both must be null or both must hold the same number.
 
-**What the minimum means.** macOS can drop log events without reporting it, so its receipts give a minimum instead of an exact count. A low minimum is not evidence that few operations were refused, and null is not zero.
+**What the minimum means.** macOS can drop log events without reporting it, so its receipts give only a minimum. A low minimum is not evidence that few operations were refused, and null is not zero.
 
-**What null means on Linux.** Refusals were not counted. Counting is exact there, but slows the command down, so it happens only with `--count-refusals`. The number covers operations that open, create, change, delete, rename or run a file, blocked connections, and system calls that Stanch always blocks. Looking up a file's details is not counted.
+**What null means on Linux.** Refusals were not counted. Counting slows the command down, so it happens only with `--count-refusals`. The number then covers every refused operation of these kinds: opening, creating, changing, deleting, renaming or running a file, blocked connections, and system calls that Stanch always blocks. Looking up a file's details is not counted, and there may be other operations that the kernel can refuse and that are not on the list.
 
 No string may contain U+0000.
 
@@ -70,6 +70,12 @@ git diff-tree -r -z --raw --no-renames --no-abbrev --no-relative \
     --ignore-submodules=none -O/dev/null <git_head_sha> <commit or tree> \
     -- . ':(exclude,top)stanch_receipt.json' ':(exclude,top).stanch'
 ```
+
+**Do not rely on Git to leave the two paths out.** In a damaged commit, whose names are out of order, Git's search for them can end early and hide other files. Ask for the whole list, require each path to come after the one before it, and drop the records of `stanch_receipt.json` and of everything in `.stanch/`. For a well-formed commit the result is the same.
+
+**Check what those two paths hold,** because the hash does not cover them. In the commit under review, every file that was added or changed there must be an ordinary, non-executable file with a valid receipt, signed by a key that you trust. A file in `.stanch/receipts/` must be named after its own SHA-256.
+
+**Refuse a shallow clone, and more than one nearest common ancestor** (`git merge-base --all`) with the base. Otherwise a receipt can be reused to undo changes that others made to the base.
 
 Run it from the top of the repository, with `GIT_NO_REPLACE_OBJECTS=1` so that replacement refs cannot change the answer. When signing, the second tree is the working tree as `git add -A` would record it. When verifying, it is the commit under review.
 

@@ -3,6 +3,8 @@
 #include "test.h"
 
 #include <stdlib.h>
+#include <sys/stat.h>
+#include <unistd.h>
 
 #define HOME "/home/u"
 
@@ -196,8 +198,61 @@ static void test_hash(void) {
     CHECK(!st_policy_load(&p, "/nonexistent", HOME, NULL));
 }
 
+/* Applies `[filesystem] write = ["<path>"]`, and returns what it comes down to, or the
+ * message. */
+static char *resolved(const char *path, const char *home) {
+    st_policy p;
+    st_err err = {{0}};
+    st_policy_init(&p, true);
+    char *toml = st_asprintf("[filesystem]\nwrite = [\"%s\"]\n", path);
+    const bool ok = st_policy_apply_toml(&p, toml, strlen(toml), home, &err) &&
+                    st_policy_finish(&p, &err) && st_policy_resolve(&p, home, &err);
+    char *result = st_strdup(ok ? p.write.v[0] : err.msg);
+    CHECK(!ok || (p.write.n == 1 && p.links.n % 2 == 0));
+    free(toml);
+    st_policy_free(&p);
+    return result;
+}
+
+static void test_links(void) {
+    char made[] = "/tmp/stanch-unit-XXXXXX";
+    CHECK(mkdtemp(made) != NULL);
+    char *dir = realpath(made, NULL); /* on macOS, /tmp is a link of the system */
+    char *home = st_asprintf("%s/home", dir), *real = st_asprintf("%s/real", dir);
+    char *link = st_asprintf("%s/link", dir), *to_home = st_asprintf("%s/to-home", dir);
+    char *below = st_asprintf("%s/link/new", dir), *text = st_asprintf("%s/real", made);
+    CHECK(mkdir(home, 0700) == 0 && mkdir(real, 0700) == 0);
+    CHECK(symlink("real", link) == 0 && symlink(home, to_home) == 0);
+
+    char *got = resolved(text, home);
+    CHECK_STR(got, real); /* the way there may go through links of the system */
+    free(got);
+    const struct {
+        const char *path, *part;
+    } refused[] = {{link, "goes through the link"},
+                   {below, "goes through the link"},
+                   {to_home, "goes through the link"},
+                   {home, "too broad"},
+                   {dir, "would expose"}};
+    for (size_t i = 0; i < sizeof refused / sizeof *refused; i++) {
+        got = resolved(refused[i].path, home);
+        CHECK(strstr(got, refused[i].part) != NULL);
+        free(got);
+    }
+    CHECK(unlink(link) == 0 && unlink(to_home) == 0 && rmdir(real) == 0 && rmdir(home) == 0 &&
+          rmdir(dir) == 0);
+    free(dir);
+    free(home);
+    free(real);
+    free(link);
+    free(to_home);
+    free(below);
+    free(text);
+}
+
 void test_policy(void) {
     test_toml();
     test_rules();
     test_hash();
+    test_links();
 }

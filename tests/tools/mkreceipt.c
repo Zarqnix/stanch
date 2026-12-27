@@ -19,6 +19,7 @@ static int die(const char *msg) {
 
 int main(int argc, char **argv) {
     const char *key_dir = NULL, *workspace = NULL, *start = NULL, *chain = NULL;
+    int exit_code = 0;
     int i = 1;
     for (; i + 1 < argc && strcmp(argv[i], "--") != 0; i += 2) {
         if (strcmp(argv[i], "--key-dir") == 0)
@@ -29,11 +30,14 @@ int main(int argc, char **argv) {
             start = argv[i + 1];
         else if (strcmp(argv[i], "--chain") == 0)
             chain = argv[i + 1];
+        else if (strcmp(argv[i], "--exit-code") == 0)
+            exit_code = atoi(argv[i + 1]);
         else
             return die("unknown option");
     }
     if (!key_dir || !workspace || i + 1 >= argc)
-        return die("usage: --key-dir D --workspace W [--start SHA] [--chain FILE] -- CMD...");
+        return die("usage: --key-dir D --workspace W [--start SHA] [--chain FILE] [--exit-code N] "
+                   "-- CMD...");
 
     st_err err = {{0}};
     st_signer *key = st_keystore_open(key_dir, &err);
@@ -59,6 +63,7 @@ int main(int argc, char **argv) {
     const st_receipt_input in = {.backend = ST_BACKEND,
                                  .backend_version = "test-tool",
                                  .command = argv + i + 1,
+                                 .exit_code = exit_code,
                                  .policy_hash = policy_hash,
                                  .network_mode = "none",
                                  .refusal_count = -1,

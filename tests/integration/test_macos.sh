@@ -120,7 +120,7 @@ expect 1 "not permitted" "$STANCH" run --policy "$T/more.toml" -- /bin/sh -c "ec
 # A policy path that is a link to a secret does not unlock it.
 ln -s "$HOME/.ssh" "$T/innocent"
 printf '[filesystem]\nread = ["%s/innocent"]\n' "$T" >"$T/link.toml"
-expect 1 "not permitted" "$STANCH" run --policy "$T/link.toml" -- cat "$HOME/.ssh/id"
+expect 64 "goes through the link" "$STANCH" run --policy "$T/link.toml" -- cat "$HOME/.ssh/id"
 # The signing key.
 keys="$HOME/Library/Application Support/stanch"
 [ -s "$keys/key.p256" ] || die "no key was created"

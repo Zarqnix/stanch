@@ -40,4 +40,13 @@ done
 # Control and non-ASCII characters from a receipt never reach the terminal raw.
 "$STANCH" verify "$T/v/valid.json" >"$T/out"
 ! LC_ALL=C grep -q '[^ -~]' "$T/out" || die "unescaped output"
+# Both must reject every receipt that breaks a single rule, though it is well signed.
+mkdir "$T/mutants"
+py mutants "$T/w/stanch_receipt.json" "$T/mutants"
+expect 0 "valid" py verify "$T/mutants/valid-resigned.json"
+expect 0 "VALID" "$STANCH" verify "$T/mutants/valid-resigned.json"
+for bad in "$T"/mutants/invalid-*.json; do
+    expect 1 "INVALID" py verify "$bad"
+    expect 1 "INVALID" "$STANCH" verify "$bad"
+done
 done_testing
